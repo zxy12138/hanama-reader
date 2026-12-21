@@ -35,10 +35,13 @@
     }
     let origin=0;const restored=[];messages.forEach((m,i)=>{for(const r of m.restoredRanges||[])if(Number.isInteger(r.from)&&Number.isInteger(r.to)&&r.from>=0&&r.to<=texts[i].length&&r.to>r.from)restored.push({from:origin+r.from,to:origin+r.to});origin+=texts[i].length+1;});
     for(const r of restored)merged=merged.flatMap(s=>r.to<=s.from||r.from>=s.to?[s]:[...(r.from>s.from?[{...s,to:r.from}]:[]),...(r.to<s.to?[{...s,from:r.to}]:[])]);
-    let offset=0, hiddenChars=0;
+    let offset=0, hiddenChars=0, firstInterval=0;
     const results=texts.map(text => {
       let cursor=0; const segments=[];
-      for(const interval of merged) {
+      while(firstInterval<merged.length&&merged[firstInterval].to<=offset)firstInterval++;
+      for(let i=firstInterval;i<merged.length;i++) {
+        const interval=merged[i];
+        if(interval.from>=offset+text.length)break;
         const from=Math.max(0,interval.from-offset),to=Math.min(text.length,interval.to-offset);
         if(to<=from)continue;
         if(from>cursor)segments.push({text:text.slice(cursor,from),hidden:false});

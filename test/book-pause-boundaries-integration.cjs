@@ -31,11 +31,19 @@ app.on('browser-window-created',(_e,w)=>{w.hide();w.webContents.setBackgroundThr
   assert.equal((await invoke('state')).busy,true,'已提交请求等图片返回，不能误称已暂停');releaseImage();await finish(running);
   s=await invoke('state');assert.equal(s.story.bookJobs.draw.cursor,2);assert.equal(s.story.bookJobs.draw.status,'paused');assert.equal(imageCount,2);assert.equal(s.story.images.length,2);assert.equal(s.busy,false);
   const saved=JSON.parse(fs.readFileSync(path.join(dir,'story.json'),'utf8'));assert.equal(saved.story.bookJobs.draw.cursor,2);assert.equal(saved.story.images.length,2);
+  const doc=await invoke('document.read',{storyId:'book'});
+  await invoke('document.save',{storyId:'book',revision:doc.revision,text:doc.text+'\n第四段。'});
+  mode='normal';await invoke('bookJob.run',{storyId:'book',kind:'draw',expectedJobId:s.story.bookJobs.draw.id});
+  s=await invoke('state');assert.equal(s.story.bookJobs.draw.cursor,3);assert.equal(imageCount,3);
+  const next=await invoke('bookJob.preview',{storyId:'book',kind:'draw',expectedJobId:s.story.bookJobs.draw.id,extend:true});
+  assert.equal(next.extension.count,1);assert.equal(next.estimate.remaining,1);
   await assert.rejects(invoke('bookJob.run',{storyId:'book',kind:'draw',expectedJobId:'stale',replaceExisting:true}),/其他窗口变化/);
   const role={name:'小岚',prompt:'black hair',wardrobe:[{id:'uniform',name:'制服',prompt:'blue shirt'}]},created=await invoke('character.save',{storyId:'book',profile:role});roleId=created.characterId;
   mode='before';balanceWait=false;running=invoke('bookJob.run',{storyId:'book',kind:'draw',autoCharacters:false,replaceExisting:true,from:1,to:1});await until(()=>balanceWait);await invoke('bookJob.pause');await finish(running);
-  await invoke('character.save',{storyId:'book',profile:{...role,id:roleId,wardrobe:[]}});mode='normal';const submitted=imageCount;
-  await assert.rejects(invoke('bookJob.run',{storyId:'book',kind:'draw'}),/请求尚未提交/);s=await invoke('state');assert.equal(imageCount,submitted);assert.equal(s.story.bookJobs.draw.units[0].phase,'prompt');assert.equal(s.story.bookJobs.draw.status,'failed');
+  await invoke('character.save',{storyId:'book',profile:{...role,id:roleId,wardrobe:[]}});mode='normal';const submitted=imageCount,previousPromptCount=promptCount;
+  // Editing a profile invalidates the paused unit before a new model prompt can be submitted.
+  s=await invoke('state');assert.equal(s.story.bookJobs.draw.units[0].phase,'pending');assert.ok(!s.story.bookJobs.draw.units[0].prompt);
+  await assert.rejects(invoke('bookJob.run',{storyId:'book',kind:'draw'}),/所选服装不属于该角色或已删除/);s=await invoke('state');assert.ok(promptCount>previousPromptCount);assert.equal(imageCount,submitted);assert.equal(s.story.bookJobs.draw.units[0].phase,'pending');assert.equal(s.story.bookJobs.draw.status,'failed');
   await invoke('character.save',{storyId:'book',profile:{...role,id:roleId}});await invoke('bookJob.run',{storyId:'book',kind:'draw'});assert.equal(imageCount,submitted+1);
   console.log('PASS: pause before submit, cancel balance reads, preserve paid response, checkpoint cursor, resume cached prompt, unknown billing, stale task guard, preflight validation never marks charged. No real API calls.');app.exit(0);
  }catch(e){console.error(e);console.error(dir);app.exit(1);}

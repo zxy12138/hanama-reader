@@ -1,0 +1,41 @@
+const {app}=require('electron');
+const fs=require('node:fs'),path=require('node:path'),assert=require('node:assert/strict');
+const {parseStory}=require('../desktop/core.cjs');
+const dir=path.resolve(__dirname,'../.reader-test/live-chat-'+Date.now());
+fs.mkdirSync(dir,{recursive:true});app.setPath('userData',dir);
+const file=path.join(dir,'sample.jsonl'),line=text=>JSON.stringify({name:'角色',mes:text})+'\n';
+fs.writeFileSync(file,line('开场'));
+const book=parseStory(line('开场'),file),stat=fs.statSync(file);
+book.sources=[{path:file,contentId:book.id,messageCount:1,size:stat.size,modifiedAt:stat.mtimeMs}];
+book.messages[0].text='读者改过的开场';
+const jobs=require('../desktop/book-jobs.cjs'),legacy=jobs.create(book,[],'draw');
+delete legacy.coverage;legacy.status='completed';legacy.cursor=legacy.units.length;book.bookJobs={draw:legacy};
+fs.writeFileSync(path.join(dir,'story.json'),JSON.stringify({story:book,rules:[]}));
+app.once('browser-window-created',(_,w)=>{w.hide();w.webContents.setBackgroundThrottling(false);
+ w.webContents.once('did-finish-load',async()=>{
+   const js=s=>w.webContents.executeJavaScript(s);
+   const wait=ms=>new Promise(r=>setTimeout(r,ms));
+   const until=async fn=>{for(let n=0;n<110;n++){if(await fn())return;await wait(100);}throw Error('同步超时');};
+   try{
+     await until(()=>js('window.appShell && document.getElementById("startupScreen").hidden'));
+     await js('document.getElementById("readNav").click()');
+     fs.appendFileSync(file,line('新增消息'));
+     await until(()=>js('document.querySelector(".story").textContent.includes("新增消息")'));
+     const saved=()=>JSON.parse(fs.readFileSync(path.join(dir,'story.json'))).story;
+     assert.deepEqual(saved().messages.map(m=>m.text),['读者改过的开场','新增消息']);
+     const updated=saved(),plan=jobs.planExtension(updated,[],updated.bookJobs.draw);
+     assert.equal(updated.bookJobs.draw.coverage.count,1);
+     assert.deepEqual(plan.units[0].pieces,[{afterId:updated.messages[1].id,start:0,end:4}]);
+     await js('document.querySelector(".reader-more summary").click();document.getElementById("currentBookFiles").click()');
+     await until(()=>js('!!document.querySelector("#bookFilesList input[type=checkbox]")'));
+     await js('document.querySelector("#bookFilesList input[type=checkbox]").click()');
+     await until(()=>saved().liveChat===false);fs.appendFileSync(file,line('恢复后补上'));
+     await wait(2800);assert.equal(saved().messages.length,2);
+     await js('document.querySelector("#bookFilesList input[type=checkbox]").click()');
+     await until(()=>saved().messages.length===3);
+     fs.writeFileSync(file,line('另一份记录')+line('不应追加'));
+     await wait(3200);assert.equal(saved().messages.length,3);
+     console.log('PASS: real Electron updates current reader, saves new messages, preserves edits and supports opt-out/catch-up and rewritten-source guard');app.exit(0);
+   }catch(e){console.error(e);app.exit(1);}
+ });});
+setTimeout(()=>app.exit(1),40000).unref();require('../desktop/main.cjs');

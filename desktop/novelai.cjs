@@ -2,7 +2,11 @@
 // No package download: ZIP decoding uses Node's bounded in-memory inflater.
 const { inflateRawSync } = require('node:zlib');
 const { randomInt, createHash, randomUUID } = require('node:crypto');
+const { redact,providerError } = require('./service-errors.cjs');
 const { endpoint } = require('./core.cjs');
+// A character caption can contain both the profile and the chosen outfit's negatives.
+const characterPositiveLimit=4000+1000+800+600+32; // Appearance, outfit, action, identity and view tags.
+const characterNegativeLimit = 2000 + 2 + 1000;
 const models = ['nai-diffusion-5-full','nai-diffusion-5-curated','nai-diffusion-4-5-full','nai-diffusion-4-5-curated','nai-diffusion-4-full','nai-diffusion-4-curated','nai-diffusion-3','nai-diffusion-furry-3'];
 const defaults = {baseUrl:'https://image.novelai.net',apiKey:'',model:models[0],width:1216,height:832,steps:28,scale:6,seed:-1};
 function parameters(input={}) {
@@ -45,7 +49,7 @@ function estimate(input,account=null){
 }
 function payload(input){
   const p=parameters(input),characters=input.characterPrompts||[];let prompt=String(input.prompt||'').trim(),negative=String(input.negativePrompt||'');
-  if(!Array.isArray(characters)||characters.length>(p.model.startsWith('nai-diffusion-5-')?22:p.model.startsWith('nai-diffusion-4-')?6:1)||characters.some(c=>typeof c.prompt!=='string'||!c.prompt.trim()||c.prompt.length>4000||String(c.negativePrompt||'').length>2000))throw Error('角色提示词格式或数量无效');
+  if(!Array.isArray(characters)||characters.length>(p.model.startsWith('nai-diffusion-5-')?22:p.model.startsWith('nai-diffusion-4-')?6:1)||characters.some(c=>typeof c.prompt!=='string'||!c.prompt.trim()||c.prompt.length>characterPositiveLimit||String(c.negativePrompt||'').length>characterNegativeLimit))throw Error('角色提示词格式或数量无效');
   if(!/nai-diffusion-[45]-/.test(p.model)&&characters.length){prompt+='\n'+characters.map(c=>c.prompt).join('\n');negative+='\n'+characters.map(c=>c.negativePrompt||'').join('\n');}
   if(!prompt||prompt.length>16000||negative.length>16000)throw Error('请填写画面提示词（正负提示词各不超过 16000 字）');
   const seed=p.seed===-1?randomInt(4294967296):p.seed,v5=p.model.startsWith('nai-diffusion-5-'),v4=/nai-diffusion-[45]-/.test(p.model);
@@ -79,22 +83,77 @@ function httpBody(payload){
  chunks.push(Buffer.from(`--${boundary}--\r\n`));return {body:Buffer.concat(chunks),contentType:'multipart/form-data; boundary='+boundary};
 }
 async function limitedBody(response,max){
-  if(Number(response.headers.get('content-length'))>max)throw Error('服务返回内容过大');
+  const length=response.headers.get('content-length');
+  if(Number(length)>max)throw Error('服务返回内容过大');
+  if(!response.body)throw Error('服务返回了空响应');
   const chunks=[];let bytes=0;
   for await(const chunk of response.body){bytes+=chunk.length;if(bytes>max)throw Error('服务返回内容过大');chunks.push(Buffer.from(chunk));}
+  // Fetch may decompress a body without changing the encoded Content-Length header.
+  const encoding=response.headers.get('content-encoding');
+  if((!encoding||encoding==='identity')&&length!==null&&/^\d+$/.test(length)&&bytes!==Number(length))throw Error('接收的数据长度与服务声明不符');
   return Buffer.concat(chunks);
 }
-async function call(config,route,body,fetcher=fetch){
-  if(!config.apiKey)throw Error('请先配置 NovelAI API Token');
-  let response;
-  const encoded=body?httpBody(body):null;
-  try {response=await fetcher(endpoint(config.baseUrl||defaults.baseUrl,route),{method:body?'POST':'GET',redirect:'error',signal:AbortSignal.timeout(body?180000:30000),headers:{Authorization:`Bearer ${config.apiKey}`,'Content-Type':encoded?.contentType||'application/json'},...(encoded?{body:encoded.body}:{})});}
-  catch {throw Error(body?'绘图请求中断或超时，结果和扣费未知，请检查账户后再重试；未自动重试。':'NovelAI 连接失败，请检查网络或系统代理');}
-  if(!response.ok){const reasons={401:'Token 无效或已过期',402:'余额或订阅不足',403:'账户无权使用此服务',429:'请求频率过高，请稍候'};throw Error(`NovelAI HTTP ${response.status}：${reasons[response.status]||'服务暂不可用或参数不被支持'}${body?'；未自动重试，失败不代表一定未扣费':''}`);}
-  return response;
+function isDefiniteRejection(error){
+  return [400,401,402,403,404,422,429].includes(error?.status);
 }
-async function account(config,fetcher){const res=await call(config,'user/data',null,fetcher);return parseAccount(JSON.parse((await limitedBody(res,2*1024*1024)).toString('utf8')));}
-function png(buffer){return buffer.length>=24&&buffer.subarray(0,8).equals(Buffer.from([137,80,78,71,13,10,26,10]));}
+function transferDetail(error,apiKey){
+  const detail=error?.message||String(error);
+  const code=error?.cause?.code;
+  return redact(code&&!detail.includes(String(code))?`${detail} (${code})`:detail,[apiKey]);
+}
+async function requestBytes(config,route,body,fetcher=fetch,{signal,timeoutMs=body?180000:30000}={}){
+  if(!config.apiKey)throw Error('请先配置 NovelAI API Token');
+  const url=endpoint(config.baseUrl||defaults.baseUrl,route);
+  const encoded=body?httpBody(body):null;
+  const controller=new AbortController();
+  const cancel=()=>controller.abort(signal.reason);
+  const deadline=setTimeout(()=>controller.abort(Error(body?'NovelAI 生图超时，未收到完整图片；请核对余额后决定是否重试。':'NovelAI 余额查询超时')),timeoutMs);
+  const cancelled=new Promise((_,reject)=>controller.signal.addEventListener('abort',()=>reject(controller.signal.reason),{once:true}));
+  if(signal?.aborted)cancel();else signal?.addEventListener('abort',cancel,{once:true});
+  async function receive(){
+    controller.signal.throwIfAborted();
+    let response;
+    try{
+      response=await fetcher(url,{method:body?'POST':'GET',redirect:'error',signal:controller.signal,
+        headers:{Authorization:'Bearer '+config.apiKey,'Content-Type':encoded?.contentType||'application/json'},...(encoded?{body:encoded.body}:{})});
+    }catch(error){
+      controller.signal.throwIfAborted();
+      if(error?.code==='TASK_PAUSED'||error?.code==='IMAGE_NOT_SUBMITTED')throw error;
+      throw Error((body?'NovelAI 生图连接中断，未收到服务响应，结果和扣费未知':'NovelAI 余额查询连接失败')+'：'+transferDetail(error,config.apiKey));
+    }
+    controller.signal.throwIfAborted();
+    if(!response.ok){
+      const reasons={401:'Token 无效或已过期',402:'余额或订阅不足',403:'账户无权使用此服务',429:'请求频率过高，请稍候'};
+      throw Object.assign(Error('NovelAI HTTP '+response.status+'：'+(reasons[response.status]||(response.status>=500?'绘图服务或网关暂不可用':'服务拒绝请求，请检查参数'))),{status:response.status});
+    }
+    let bytes;
+    try{
+      bytes=await limitedBody(response,body?48*1024*1024:2*1024*1024);
+    }catch(error){
+      controller.signal.throwIfAborted();
+      throw Error((body?'NovelAI 已响应，但未收到完整图片，扣费待核对':'NovelAI 已响应，但未收到完整余额信息')+'：'+transferDetail(error,config.apiKey));
+    }
+    if(body&&bytes.length<=32768&&bytes.toString('utf8',0,64).trimStart().startsWith('{')){
+      let result;
+      try{result=JSON.parse(bytes.toString('utf8'));}catch{}
+      if(result)throw Error('NovelAI 未返回图片：'+providerError(result,[config.apiKey]));
+    }
+    return bytes;
+  }
+  try{return await Promise.race([receive(),cancelled]);}
+  finally{clearTimeout(deadline);signal?.removeEventListener('abort',cancel);controller.abort();}
+}
+async function account(config,fetcher,options){
+  const bytes=await requestBytes(config,'user/data',null,fetcher,options);
+  return parseAccount(JSON.parse(bytes.toString('utf8')));
+}
+const pngSignature=Buffer.from([137,80,78,71,13,10,26,10]);
+const pngEnd=Buffer.from('0000000049454e44ae426082','hex');
+function png(buffer){
+  if(!buffer.subarray(0,8).equals(pngSignature))return false;
+  if(buffer.length<45||!buffer.subarray(-12).equals(pngEnd))throw Error('PNG 图片数据不完整');
+  return true;
+}
 function extractImage(raw){
   if(png(raw))return raw;
   let end=-1;
@@ -117,9 +176,12 @@ function extractImage(raw){
   }
   throw Error('压缩包中没有 PNG 图片');
 }
-async function generate(config,input,fetcher){
-  const body=payload(input),res=await call(config,'ai/generate-image',body,fetcher);
-  const image=extractImage(await limitedBody(res,48*1024*1024));
+async function generate(config,input,fetcher,options){
+  const body=payload(input);
+  const raw=await requestBytes(config,'ai/generate-image',body,fetcher,options);
+  let image;
+  try{image=extractImage(raw);}
+  catch(error){throw Error('NovelAI 返回的图片无法读取，扣费待核对：'+transferDetail(error,config.apiKey));}
   return {dataUrl:'data:image/png;base64,'+image.toString('base64'),seed:body.parameters.seed};
 }
-module.exports={defaults,models,parameters,parseAccount,estimate,payload,httpBody,account,generate,extractImage};
+module.exports={defaults,models,parameters,parseAccount,estimate,payload,httpBody,account,generate,extractImage,characterNegativeLimit,isDefiniteRejection};

@@ -1,7 +1,12 @@
+const defaultAssistantRounds=32;
+function validAssistantRounds(value){
+ return Number.isSafeInteger(value)&&value>=1&&value<=128;
+}
 // Restore independent settings even if one credential cannot be decrypted.
 function restore(saved,defaults,drawingDefaults,decrypt,validateDrawing){
  const issues=[];const config={...defaults},drawing={...drawingDefaults};
- for(const key of ['baseUrl','model','globalPrompt'])if(typeof saved[key]==='string')config[key]=saved[key];
+ config.assistantRoundLimit=validAssistantRounds(saved.assistantRoundLimit)?saved.assistantRoundLimit:defaultAssistantRounds;
+ for(const key of ['baseUrl','model','globalPrompt','assistantPrompt'])if(typeof saved[key]==='string')config[key]=saved[key];
  config.provider=saved.provider==='local'?'local':'cloud';
  config.tagLibraryEnabled=saved.tagLibraryEnabled!==false;
  try{config.local=require('./local-model.cjs').settings(saved.local);}catch{config.local={...require('./local-model.cjs').defaults};issues.push('本地模型参数无效，已恢复默认值，请重新选择模型');}
@@ -14,4 +19,4 @@ function restore(saved,defaults,drawingDefaults,decrypt,validateDrawing){
  }
  return {config,drawing:validatedDrawing,root:typeof saved.root==='string'?saved.root:'',issues,unreadable};
 }
-module.exports={restore};
+module.exports={restore,defaultAssistantRounds,validAssistantRounds};

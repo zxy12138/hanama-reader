@@ -1,6 +1,6 @@
 const fs = require('node:fs/promises');
 const path = require('node:path');
-const { createHash } = require('node:crypto');
+const { createHash, randomUUID } = require('node:crypto');
 const { analyzeMessages } = require('../reader-model.js');
 const layout=require('../story-layout.js');
 let fetchRequest=(...args)=>fetch(...args);
@@ -28,7 +28,11 @@ async function streamChat(config,body,onUpdate,signal){
   const timeout=Number.isFinite(config.timeoutSeconds)?Math.min(3600000,Math.max(30000,config.timeoutSeconds*1000)):240000;
   const messages=body.messages||[],native=config.engine==='lmstudio'&&config.taskReasoning==='off'&&!body.tools?.length&&messages.filter(m=>m.role==='user').length===1&&messages.every(m=>['system','user'].includes(m.role));
   if(native){const url=new URL(endpoint(config.baseUrl,'chat/completions'));url.pathname='/api/v1/chat';const response=await fetchRequest(url.href,{method:'POST',redirect:'error',signal:signal?AbortSignal.any([signal,AbortSignal.timeout(timeout)]):AbortSignal.timeout(timeout),headers:{'Content-Type':'application/json'},body:JSON.stringify({model:body.model,system_prompt:messages.filter(m=>m.role==='system').map(m=>m.content).join('\n'),input:messages.find(m=>m.role==='user').content,reasoning:'off',store:false,integrations:[],stream:true,max_output_tokens:body.max_tokens,temperature:Math.min(1,body.temperature??0.6),top_p:body.top_p??0.9})});if(!response.ok)throw await require('./service-errors.cjs').httpError(response,[]);return require('./model-stream.cjs').readResponse(response,onUpdate,[],{maxTokens:body.max_tokens});}
-  const response=await fetchRequest(endpoint(config.baseUrl,'chat/completions'),{method:'POST',redirect:'error',signal:signal?AbortSignal.any([signal,AbortSignal.timeout(timeout)]):AbortSignal.timeout(timeout),headers:{'Content-Type':'application/json',...(config.apiKey?{Authorization:`Bearer ${config.apiKey}`}:{})},body:JSON.stringify({...body,stream:true})});
+  const chatUrl=endpoint(config.baseUrl,'chat/completions');
+  const go=new URL(chatUrl);
+  const goHeaders=go.origin==='https://opencode.ai'&&go.pathname.startsWith('/inference/go/')
+    ? {'User-Agent':'HanamaReader/0.2','x-opencode-session':config.sessionId||randomUUID()} : {};
+  const response=await fetchRequest(chatUrl,{method:'POST',redirect:'error',signal:signal?AbortSignal.any([signal,AbortSignal.timeout(timeout)]):AbortSignal.timeout(timeout),headers:{...goHeaders,'Content-Type':'application/json',...(config.apiKey?{Authorization:`Bearer ${config.apiKey}`}:{})},body:JSON.stringify({...body,stream:true})});
   if(!response.ok)throw await require('./service-errors.cjs').httpError(response,[config.apiKey]);
   return require('./model-stream.cjs').readResponse(response,onUpdate,[config.apiKey]);
 }
@@ -65,6 +69,8 @@ async function listModels(config){
     if(!Array.isArray(response.models))throw Error('Ollama 未返回模型列表');
     return response.models.map(m=>m.name).filter(id=>typeof id==='string').sort();
   }
+  const base=new URL(config.baseUrl);
+  if(base.origin==='https://opencode.ai'&&base.pathname.replace(/\/$/,'')==='/inference/go/openai/v1')config={...config,baseUrl:'https://opencode.ai/inference/go/v1'};
   const response=await request(config,'models');
   if(!Array.isArray(response.data))throw Error('接口未返回 data 模型列表');
   return response.data.map(m=>m.id).filter(id=>typeof id==='string').sort();

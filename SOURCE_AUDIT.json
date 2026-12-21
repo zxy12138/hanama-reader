@@ -1,15 +1,20 @@
 {
   "format": 1,
-  "files": 153,
+  "files": 258,
   "findings": [],
   "licensePresent": true,
   "screenshots": [
     "docs/images/01-library.png",
     "docs/images/03-reader.png",
     "docs/images/05-studio.png",
-    "docs/images/06-tasks.png"
+    "docs/images/06-tasks.png",
+    "docs/images/continue-paused-workspace.png",
+    "docs/images/document-editor.png",
+    "docs/images/gallery-batch-redraw.png",
+    "docs/images/illustrate-after-last-workspace.png",
+    "docs/images/illustrate-after-last.png",
+    "docs/images/original-character-appearance.png"
   ],
-  "scope": "Allowlisted source and synthetic tutorial screenshots only. No original Git history or user data.",
-  "assetProvenanceReviewRequired": true,
-  "published": false
+  "scope": "Automated checks on the exported source tree. Review images, changes and rights separately.",
+  "assetProvenanceReviewRequired": true
 }

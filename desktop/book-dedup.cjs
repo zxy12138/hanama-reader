@@ -2,7 +2,11 @@ const {createHash,randomUUID}=require('node:crypto');
 const model=require('../reader-model.js');
 const hash=value=>createHash('sha256').update(JSON.stringify(value)).digest('hex');
 // Exact text only. Never use fuzzy similarity or an LLM to decide deletions.
-function fingerprint(story){return hash(story.messages.map(m=>[m.id,m.name,m.text,m.dedupExcluded]));}
+function fingerprint(story){
+ const digest=createHash('sha256');
+ for(const m of story.messages)digest.update(JSON.stringify([m.id,m.name,m.text,m.dedupExcluded])).update('\n');
+ return digest.digest('hex');
+}
 function scan(story){
  const lines=[],texts=story.messages.map(m=>model.normalize(m.text)),excluded=new Set();
  story.messages.forEach((m,messageIndex)=>{const text=texts[messageIndex];for(const match of text.matchAll(/[^\n]+(?:\n|$)/g)){
@@ -27,8 +31,24 @@ function scan(story){
  }
  return {token:randomUUID(),fingerprint:fingerprint(story),candidates,truncated};
 }
-function describe(story,review){return {token:review.token,truncated:review.truncated,candidates:review.candidates.map(c=>({...c,keepText:excerpt(story,c.keep),removeText:excerpt(story,c.remove),keepLocation:location(story,c.keep[0]),removeLocation:location(story,c.remove[0])}))};}
-function excerpt(story,spans){return spans.map(s=>model.normalize(story.messages[s.messageIndex].text).slice(s.from,s.to)).join('\n');}
+function describe(story,review){
+ const texts=story.messages.map(m=>model.normalize(m.text));
+ return {token:review.token,truncated:review.truncated,candidates:review.candidates.map(c=>({
+  id:c.id,chars:c.chars,paragraphs:c.paragraphs,keepText:excerpt(texts,c.keep),removeText:excerpt(texts,c.remove),
+  keepLocation:location(story,c.keep[0]),removeLocation:location(story,c.remove[0])
+ }))};
+}
+function excerpt(texts,spans){
+ const limit=600;let preview='';
+ for(const span of spans){
+  if(preview)preview+='\n';
+  const room=limit-preview.length;
+  if(room<=0)return preview.slice(0,limit)+'…';
+  preview+=texts[span.messageIndex].slice(span.from,Math.min(span.to,span.from+room));
+  if(span.to-span.from>room)return preview+'…';
+ }
+ return preview;
+}
 function location(story,span){const m=story.messages[span.messageIndex];return `第 ${span.messageIndex+1} 条 · ${m.name||'正文'} · 第 ${span.from+1} 字起`;}
 function apply(story,review,ids){
  if(review.fingerprint!==fingerprint(story))throw Error('书籍已变化，请重新检查重复内容');
@@ -39,4 +59,35 @@ function apply(story,review,ids){
  return {count:selected.length,chars:selected.reduce((n,c)=>n+c.chars,0)};
 }
 function undo(story){for(const m of story.messages)delete m.dedupExcluded;story.contentRevision=(story.contentRevision||0)+1;}
-module.exports={scan,describe,apply,undo,fingerprint};
+function* scanPackets(messages){
+ const limit=256*1024;let rows=[],size=0;
+ for(const {id,name,text,dedupExcluded} of messages){
+  if(rows.length&&(size+text.length>limit||rows.length>=512)){yield {rows};rows=[];size=0;}
+  if(text.length>limit){
+   for(let i=0;i<text.length;i+=limit)yield {chunk:text.slice(i,i+limit)};
+   yield {endRow:{id,name,dedupExcluded}};
+  }else{rows.push({id,name,text,dedupExcluded});size+=text.length;}
+ }
+ if(rows.length)yield {rows};
+}
+function scanAsync(story){
+ const {fork}=require('node:child_process');
+ return new Promise((resolve,reject)=>{
+  const child=fork(require.resolve('./dedup-worker.cjs'),[],{
+   env:{...process.env,ELECTRON_RUN_AS_NODE:'1'},execArgv:['--max-old-space-size=384'],
+   stdio:['ignore','ignore','ignore','ipc'],windowsHide:true,serialization:'advanced'
+  });
+  const packets=scanPackets(story.messages);
+  function fail(error){reject(error);if(child.connected)child.kill();}
+  child.on('error',fail);
+  child.once('exit',(code,signal)=>reject(Error('查重进程提前退出（'+(signal||code)+'）。可重试，或保留全部内容直接导入。')));
+  child.on('message',response=>{
+   if(response.ready){
+    const packet=packets.next();
+    child.send(packet.done?{scan:true}:packet.value,error=>{if(error)fail(error);});
+   }else if(response.result)resolve(response.result);
+   else fail(Error(response.error||'查重未完成，可重新检查'));
+  });
+ });
+}
+module.exports={scan,scanAsync,describe,apply,undo,fingerprint};

@@ -5,6 +5,7 @@ dist/
 .env.*
 !.env.example
 assistant-workspace/
+assistant-history/
 *.bak
 *.bin
 *.sqlite*
@@ -33,3 +34,14 @@ screenshots/
 *.pfx
 *.key
 scripts/launch-desktop.vbs
+
+data/
+*.jsonl
+*.gguf.*
+*.sqlite-*
+*.db
+*.zip
+*.7z
+*.p12
+*.env
+*.secret

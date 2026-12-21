@@ -4,9 +4,12 @@ async function httpError(response,secrets=[]){
  let bytes=0,text='',decoder=new TextDecoder();try{for await(const chunk of response.body){const take=chunk.subarray(0,8192-bytes);bytes+=take.length;text+=decoder.decode(take,{stream:true});if(bytes>=8192)break;}text+=decoder.decode();}catch{}
  let refusal;try{refusal=require('./model-refusal.cjs').fromProvider(JSON.parse(text));}catch{}
  let detail='服务未提供可读的错误说明';try{detail=providerError(JSON.parse(text),secrets);}catch{if(text.trim()&&!/<(?:html|!doctype)/i.test(text))detail=redact(text.trim(),secrets).slice(0,1200);}
- return refusal||Error(`模型服务返回 HTTP ${response.status}：${detail}`);
+ const retryAfter=response.headers?.get('retry-after');
+ const retryAfterMs=retryAfter&&(/^\d+$/.test(retryAfter)?Number(retryAfter)*1000:Date.parse(retryAfter)-Date.now());
+ return refusal||Object.assign(Error(`模型服务返回 HTTP ${response.status}：${detail}`),{status:response.status,retryAfterMs});
+
 }
-function explain(error,secrets=[]){const raw=redact(error?.message||error,secrets);if(raw.includes('\n处理建议：'))return raw;
+function explain(error,secrets=[]){const raw=redact(error?.message||error,secrets);if(raw.includes('\n处理建议：')||raw.startsWith('NovelAI '))return raw;
  let reason,advice;
  if(/ERR_CONNECTION_CLOSED|ERR_CONNECTION_RESET|ECONNRESET|socket hang up/i.test(raw)){reason='连接在返回过程中断开。可能是网络、代理或服务端关闭了连接，仅凭此错误无法确定是哪一端。';advice='检查网络和代理，稍后点击「重试并继续」。';}
  else if(/TimeoutError|timed?[\s_]*out|timeout|超时/i.test(raw)){reason='等待模型响应超时，可能是服务繁忙、生成较慢或网络延迟。';advice='稍后重试；连续超时可换模型或检查代理。';}

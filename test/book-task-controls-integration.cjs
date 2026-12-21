@@ -4,8 +4,8 @@ const root=path.resolve(__dirname,'..'),dir=path.join(root,'.reader-test','task-
 app.whenReady().then(async()=>{const w=new BrowserWindow({show:false,webPreferences:{backgroundThrottling:false}}),js=s=>w.webContents.executeJavaScript(s.includes('await ')?'(async()=>{'+s+'})()':s),sleep=ms=>new Promise(r=>setTimeout(r,ms));
  try{
   await w.loadURL('data:text/html;charset=utf-8,'+encodeURIComponent('<!doctype html><button id="assistantNav"></button><div class="read-controls"></div>'));
-  for(const file of ['book-drawing-ui.js','book-jobs-ui.js'])await js(fs.readFileSync(path.join(root,file),'utf8')+';void 0');
-  await js(`window.cb={};window.s={busy:true,story:{id:'s',title:'测试',messages:[{id:'m',text:'甲。乙。'}],images:[],bookJobs:{draw:{id:'old',kind:'draw',status:'running',group:'paragraph',from:1,to:2,cursor:1,units:[{phase:'done'},{phase:'prompt',prompt:{prompt:'old garden'}}],drawing:{model:'nai-diffusion-5-full',width:1216,height:832,steps:28,scale:6,seed:-1}}}},drawing:{model:'nai-diffusion-5-full',width:1216,height:832,steps:28,scale:6,seed:-1}};window.calls=[];window.run=async(a,v)=>{calls.push({a,v});if(a==='bookJob.preview')return {total:2,chars:6,estimate:{width:1216,height:832,perImage:30,paid:30,total:60,paidTotal:60,remaining:2}};if(a==='bookJob.pause'){s.story.bookJobs.draw.pauseRequested=true;cb.progress({storyId:'s',job:s.story.bookJobs.draw});return true;}if(a==='bookJob.run'){s.busy=true;s.story.bookJobs.draw.status='running';s.story.bookJobs.draw.pauseRequested=false;cb.busy(true);cb.progress({storyId:'s',job:s.story.bookJobs.draw});return new Promise(resolve=>window.finish=()=>{s.story.bookJobs.draw.status='paused';cb.progress({storyId:'s',job:s.story.bookJobs.draw});cb.busy(false);resolve({...s,busy:true});});}if(a==='bookJob.refusalPolicy'){s.story.bookJobs.draw.refusalPolicy=v.policy;return s;}if(a==='bookJob.skipText'){s.story.bookJobs.draw.cursor=2;s.story.bookJobs.draw.status='completed';return s;}if(a==='bookJob.resolve'){s.story.bookJobs.draw.units[1].phase='prompt';return s;}throw Error(a);};window.ui=BookJobsUI.create({run,getState:()=>s,onState:v=>s=v,render:()=>ui.update(),notify:()=>{},api:{onBusy:f=>cb.busy=f,onBookJob:f=>cb.progress=f}});await ui.open();`);
+  for(const file of ['story-layout.js','book-drawing-ui.js','character-appearance-ui.js','book-jobs-ui.js'])await js(fs.readFileSync(path.join(root,file),'utf8')+';void 0');
+  await js(`window.cb={};window.s={busy:true,story:{id:'s',title:'测试',messages:[{id:'m',text:'甲。乙。'}],images:[],bookJobs:{draw:{id:'old',kind:'draw',status:'running',group:'paragraph',from:1,to:2,cursor:1,units:[{phase:'done'},{phase:'prompt',prompt:{prompt:'old garden'}}],drawing:{model:'nai-diffusion-5-full',width:1216,height:832,steps:28,scale:6,seed:-1}}}},drawing:{model:'nai-diffusion-5-full',width:1216,height:832,steps:28,scale:6,seed:-1}};window.calls=[];window.run=async(a,v)=>{calls.push({a,v});if(v.afterLastImage&&window.afterImageResponse)return window.afterImageResponse(a,v);if(v.extend&&window.extensionResponse)return window.extensionResponse(a,v);if(a==='bookJob.preview')return {total:2,chars:6,estimate:{width:1216,height:832,perImage:30,paid:30,total:60,paidTotal:60,remaining:2}};if(a==='bookJob.pause'){s.story.bookJobs.draw.pauseRequested=true;cb.progress({storyId:'s',job:s.story.bookJobs.draw});return true;}if(a==='bookJob.run'){s.busy=true;s.story.bookJobs.draw.status='running';s.story.bookJobs.draw.pauseRequested=false;cb.busy(true);cb.progress({storyId:'s',job:s.story.bookJobs.draw});return new Promise(resolve=>window.finish=()=>{s.story.bookJobs.draw.status='paused';cb.progress({storyId:'s',job:s.story.bookJobs.draw});cb.busy(false);resolve({...s,busy:true});});}if(a==='bookJob.refusalPolicy'){s.story.bookJobs.draw.refusalPolicy=v.policy;return s;}if(a==='bookJob.skipText'){s.story.bookJobs.draw.cursor=2;s.story.bookJobs.draw.status='completed';return s;}if(a==='bookJob.resolve'){const job=s.story.bookJobs.draw;if(v.decision==='skip'){job.units[job.cursor++].phase='skipped';job.status=job.cursor===job.units.length?'completed':'paused';}else{job.units[job.cursor].phase='prompt';job.status='paused';}return s;}throw Error(a);};window.ui=BookJobsUI.create({run,getState:()=>s,onState:v=>s=v,render:()=>ui.update(),notify:()=>{},api:{onBusy:f=>cb.busy=f,onBookJob:f=>cb.progress=f}});await ui.open();`);
   // A window opened while a task is already running receives no historical busy event.
   assert.equal(await js('document.getElementById("pauseBookJobs").disabled'),false);
   assert.equal(await js('document.getElementById("runDrawJob").disabled'),true);
@@ -34,6 +34,11 @@ app.whenReady().then(async()=>{const w=new BrowserWindow({show:false,webPreferen
   assert.equal(await js('document.getElementById("runDrawJob").disabled'),true);
   await js('document.getElementById("skipBookImage").click()');await sleep(30);
   assert.equal(await js('calls.find(c=>c.a==="bookJob.resolve").v.jobId'),'old');
+  assert.equal(await js('calls.find(c=>c.a==="bookJob.resolve").v.expectedCursor'),1);
+  assert.equal(await js('s.story.bookJobs.draw.status'),'completed');
+  assert.equal(await js('calls.filter(c=>c.a==="bookJob.run").length'),1,'skipping the final image does not restart the completed job');
+  // Restore a partial task for the unrelated settings and text-recovery scenarios below.
+  await js('Object.assign(s.story.bookJobs.draw,{status:"paused",cursor:1});s.story.bookJobs.draw.units[1].phase="prompt";ui.update()');
   await js('document.getElementById("discardDrawChanges").click()');await sleep(20);
   assert.equal(await js('document.querySelector("[data-job-param=steps]").value'),'28');
   assert.equal(await js('document.getElementById("resumeOriginalDraw").hidden'),true);
@@ -49,6 +54,90 @@ app.whenReady().then(async()=>{const w=new BrowserWindow({show:false,webPreferen
   assert.equal(await js('calls.find(c=>c.a==="bookJob.skipText").v.jobId'),'old');
   assert.equal(await js('document.getElementById("skipTextJob").hidden'),true);
   assert.equal(await js('calls.filter(c=>c.a==="bookJob.run").length'),1,'skipping final unit does not restart the job');
+  await js(`window.extra=2;
+   window.extensionResponse=(action,v)=>{
+    if(action==='bookJob.preview')return {extension:{count:extra,token:extra?'added-text-v1':null,reason:'没有新增章节'},estimate:{paidTotal:extra*30,total:extra*30,remaining:extra,paid:30,perImage:30,width:1216,height:832}};
+    return new Promise(resolve=>window.finishExtension=()=>{extra=0;s.story.bookJobs.draw.cursor+=2;s.story.images.push({id:'new',afterId:'m'});resolve(s);});
+   };
+   s.story.contentRevision=1;
+   s.story.images=[{id:'automatic',afterId:'m'},{id:'manual',afterId:'m'},{id:'pending',afterId:'m',pending:true},{id:'orphan',afterId:'missing'},{id:'deleted',afterId:'m',deletedAt:1},{id:'cover',kind:'cover',afterId:'m'}];
+   s.gallery=[{id:'other-book'}];ui.update();await ui.refresh();`);
+  const label=id=>js(`document.getElementById(${JSON.stringify(id)}).textContent`);
+  assert.match(await label('bookInsertedImageCount'),/正文已插入 2 张/);
+  assert.match(await label('drawExtensionEstimate'),/2 个配图位置.*60 Anlas/);
+  await js('s.story.title="新书名";ui.update()');
+  assert.match(await label('bookInsertedImageCount'),/正文已插入 2 张/);
+  await js('document.getElementById("extendDrawJob").click();document.getElementById("extendDrawJob").click()');await sleep(25);
+  assert.deepEqual(await js('calls.filter(c=>c.a==="bookJob.run"&&c.v.extend).map(c=>c.v)'),[
+   {kind:'draw',storyId:'s',expectedJobId:'old',extend:true,extensionToken:'added-text-v1'}
+  ],'rapid clicks submit exactly one continuation, without restart options');
+  await js('finishExtension()');await sleep(35);
+  assert.match(await label('bookInsertedImageCount'),/正文已插入 3 张/);
+  assert.equal(await js('document.getElementById("extendDrawJob").disabled'),true,'completed tail cannot run twice');
+  assert.match(await label('drawExtensionEstimate'),/没有新增章节/);
+  await js(`window.afterImageResponse=(action,v)=>{
+    if(action==='bookJob.preview'){
+     const offset=s.story.images[0].offset||0,count=offset<4?1:0;
+     const draw=s.story.bookJobs.draw;
+     return {afterLastImage:{anchor:{imageId:'automatic',messageId:'m',messageNumber:1,offset},count,requiresTakeover:!!draw&&draw.status!=='completed',token:count?'tail-'+offset:null,reason:count?'':'已到书末'},estimate:{paidTotal:30,remaining:count}};
+    }
+    return new Promise(resolve=>window.finishTail=()=>{s.story.images[0].offset=4;resolve(s);});
+   };
+   s.story.images[0].offset=2;ui.update();await ui.refresh();`);
+  const tailEnabled=()=>js('!document.getElementById("afterImagePanel").hidden && !document.getElementById("continueAfterImage").disabled');
+  const waitForTail=async()=>{for(let i=0;i<80;i++){if(await tailEnabled())return;await sleep(15);}throw Error('尾部预览未就绪：'+await label('afterImageEstimate'));};
+  assert.equal(await tailEnabled(),true,'a finished partial job can fill existing text without new chapters');
+  assert.match(await label('afterImageEstimate'),/第 2 字后.*1 张.*原任务设置.*30 Anlas/);
+  const previews=()=>js('calls.filter(c=>c.a==="bookJob.preview"&&c.v.afterLastImage).length');
+  const beforeSkip=await previews();
+  await js('s.story.bookJobs.draw.units.push({phase:"skipped"});s.story.bookJobs.draw.cursor++;ui.update()');
+  await sleep(60);
+  assert.ok(await previews()>beforeSkip,'a newly skipped unit invalidates the quote even when all anchors stay put');
+  await js('s.story.bookJobs.draw.status="paused";s.story.bookJobs.draw.cursor=0;s.story.bookJobs.draw.units=[{phase:"pending"},{},{}];ui.update();document.getElementById("bookJobGroup").value="passage";document.getElementById("bookJobGroup").dispatchEvent(new Event("change"));document.getElementById("bookJobChars").value="500";document.getElementById("bookJobChars").dispatchEvent(new Event("change"));await ui.refresh()');
+  assert.equal(await tailEnabled(),true,'a paused job cannot hide continuation from inserted images');
+  assert.match(await label('afterImageEstimate'),/1 张.*当前配图设置.*500 字.*30 Anlas/);
+  assert.match(await label('simpleDrawingSummary'),/按所选范围/);
+  await js('document.getElementById("continueAfterImage").click()');
+  assert.equal(await js('document.getElementById("afterImageTakeoverDialog").open'),true);
+  assert.match(await label('afterImageTakeoverHistory'),/0 \/ 3.*已插入的配图/);
+  assert.match(await label('afterImageTakeoverEstimate'),/1 张.*30 Anlas/);
+  await js('document.getElementById("cancelAfterImageTakeover").click()');await sleep(50);
+  assert.equal(await js('calls.filter(c=>c.a==="bookJob.run"&&c.v.afterLastImage).length'),0);
+  assert.equal(await js('ui.snapshot().draftDraw'),true);
+  await js('s.story.bookJobs.draw.units[0].phase="uncertain";ui.update()');
+  assert.equal(await tailEnabled(),false);
+  assert.match(await label('afterImageEstimate'),/扣费.*后台任务/);
+  await js('s.story.bookJobs.draw.units[0].phase="pending";s.story.bookJobs.draw.status="running";cb.busy(true);cb.progress({storyId:s.story.id,job:s.story.bookJobs.draw});ui.update()');
+  assert.equal(await tailEnabled(),false);assert.match(await label('afterImageEstimate'),/正在配图.*暂停/);
+  await js('cb.busy(false);ui.update();await ui.refresh()');
+  await waitForTail();
+  assert.equal(await tailEnabled(),true,'a saved running flag without a live worker can be taken over');
+  await js('s.story.bookJobs.draw.status="failed";ui.update();await ui.refresh()');await waitForTail();
+  await js('document.getElementById("continueAfterImage").click();document.getElementById("confirmAfterImageTakeover").click()');
+  await sleep(50);
+  const takeoverRun=await js('calls.find(c=>c.a==="bookJob.run"&&c.v.afterLastImage)?.v');
+  assert.ok(takeoverRun,'confirmed takeover submits the continuation request');
+  assert.equal(takeoverRun.confirmTakeover,true);
+  assert.equal(takeoverRun.useCurrentSettings,true);assert.equal(takeoverRun.charsPerImage,500);
+  await js('s.story.bookJobs.draw={...s.story.bookJobs.draw,id:"tail",group:"passage",charsPerImage:500};ui.update()');
+  assert.equal(await js('ui.snapshot().draftDraw'),false,'consumed draft is cleared when the new job is saved');
+  await js('document.getElementById("bookJobChars").value="600";document.getElementById("bookJobChars").dispatchEvent(new Event("change"));finishTail()');await sleep(50);
+  assert.equal(await js('ui.snapshot().draftDraw'),true,'settings edited after a drawing starts remain available');
+  await js('s.story.images[0].offset=2;calls.length=0');
+  await js('delete s.story.bookJobs.draw;s.story.id="manual-only";ui.update();await ui.refresh()');
+  assert.equal(await tailEnabled(),true,'manual illustrations qualify without an automatic task');
+  await js(`document.getElementById("bookJobGroup").value="passage";document.getElementById("bookJobGroup").dispatchEvent(new Event("change"));document.getElementById("bookJobChars").value="800";document.getElementById("bookJobChars").dispatchEvent(new Event("change"));await ui.refresh();`);
+  assert.match(await label('afterImageEstimate'),/当前配图设置/);
+  await js('window.flushDrawingDraft=async()=>{s.story.images[0].offset=3};document.getElementById("continueAfterImage").click()');await sleep(50);
+  assert.equal(await js('calls.filter(c=>c.a==="bookJob.run"&&c.v.afterLastImage).length'),0,'moving the anchor invalidates the clicked preview');
+  await js('window.flushDrawingDraft=undefined;await ui.refresh();document.getElementById("continueAfterImage").click();document.getElementById("continueAfterImage").click()');await sleep(20);
+  const runs=await js('calls.filter(c=>c.a==="bookJob.run"&&c.v.afterLastImage).map(c=>c.v)');
+  assert.equal(runs.length,1);
+  assert.equal(runs[0].expectedJobId,null);assert.equal(runs[0].afterLastImageToken,'tail-3');
+  assert.equal(runs[0].group,'passage');assert.equal(runs[0].charsPerImage,800);
+  assert.equal(runs[0].from,undefined);assert.equal(runs[0].oldImagePolicy,undefined);
+  await js('finishTail()');await sleep(40);
+  assert.equal(await tailEnabled(),false);assert.match(await label('afterImageEstimate'),/已到书末/);
   console.log('PASS: initial running state, draft progress, explicit original resume, unchanged pending settings, pause latch, uncertain resolution visibility, expected task IDs, discard draft.');app.exit(0);
  }catch(e){console.error(e);app.exit(1);}
 });setTimeout(()=>app.exit(1),20000).unref();

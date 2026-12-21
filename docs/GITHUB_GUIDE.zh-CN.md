@@ -2,9 +2,7 @@
 
 [返回首页](../README.md) · [软件图文教程](USER_GUIDE.zh-CN.md)
 
-本项目仓库：[zxy12138/hanama-reader](https://github.com/zxy12138/hanama-reader)。下载本项目时，下面的 `OWNER/REPOSITORY` 对应 `zxy12138/hanama-reader`。
-
-此文的 `OWNER`、`REPOSITORY`、路径和显示名都是占位符，需要替换。以你正在查看的仓库地址为准；源码下载不代表包含桌面安装器。
+**v0.3.0 · Windows x64 源码版**　[zxy12138/hanama-reader](https://github.com/zxy12138/hanama-reader) · [本版更新和迁移](../CHANGELOG.md) · [源码 ZIP](https://github.com/zxy12138/hanama-reader/archive/refs/heads/main.zip)
 
 ## 第一次用 GitHub：先认清入口
 
@@ -30,14 +28,14 @@ flowchart LR
 如果习惯 Git，可以克隆后启动：
 
 ```powershell
-git clone https://github.com/OWNER/REPOSITORY.git
-Set-Location REPOSITORY
+git clone https://github.com/zxy12138/hanama-reader.git
+Set-Location hanama-reader
 $env:HANAMA_ELECTRON_PATH = 'D:\Tools\electron-44.4.5\electron.exe'
 npm run runtime:check
 npm start
 ```
 
-更新前正常关闭应用并备份数据。ZIP 用户解压新版本到新目录，继续复用运行时；Git 用户先 `git status`，确认自己的修改已处理，再 `git pull --ff-only`。不要用强制重置解决不理解的冲突，也不要删除用户数据来“升级”。旧版已保存的助手目录会保留；需要撤销时到设置点击“清除授权”，不影响目录文件。
+更新前先[备份用户数据与图片目录](PRIVACY.md#备份与恢复)，正常关闭应用。ZIP 用户解压新版本到新目录，继续复用运行时；Git 用户先 `git status`，确认自己的修改已处理，再 `git pull --ff-only`。不要用强制重置解决不理解的冲突，也不要删除用户数据来“升级”。旧版已保存的助手目录会保留；需要撤销时到设置点击“清除授权”，不影响目录文件。
 
 ## 出问题：怎样提交 Issue
 
@@ -57,61 +55,47 @@ npm start
 
 本项目使用 Node 内置测试与现有 Electron。完整测试运行 `npm test`；只改文档时先检查图片、相对链接与发布校验即可，不需要真实调用付费 API。
 
-## 项目所有者：第一次公开上传
+## 维护者发布新版本
 
-**仅使用 `release:prepare` 产生并通过检查的新目录，不能把日常开发工作区整体上传。** 开发区可能包含忽略文件、聊天记录、真实作品和本机脚本；`.gitignore` 也不能清理已经被 Git 跟踪的文件或旧历史。
+使用项目根目录下的 **`npm run release:github`**。它可以在没有 `.git` 的开发目录运行。默认只在本机检查，不连接 GitHub、不提交。发布目标固定为本项目的 `main`。其他仓库请先调整目标、作者和工作流守卫。
 
-```mermaid
-flowchart TD
-  A[本机开发工作区\n保留私人配置和作品] --> B[npm run release:prepare]
-  B --> C[白名单复制 + 隐私检查]
-  C --> D[独立源码候选\n源码 + 教程 + 示例截图 + MIT]
-  D --> E[npm run release:verify\n人工复查图片与权利说明]
-  E --> F[新 Git 历史 → 提交 → 推送指定仓库]
-```
+### 1. 整理变更与教程
 
-### 1. 生成和验收
+- 先查看 GitHub 上最新的 main 提交，核对与本机的差异。若远端有独立改动，先合并。请保留完整的 40 位提交号，作为本次审核的基线。
+- 同步更新 `package.json`、`package-lock.json`、[更新记录](../CHANGELOG.md)、首页、本教程和[使用教程](USER_GUIDE.zh-CN.md)。三篇入口文档前八行都应标注同一版本。更新记录最上方用 `## v版本号 · 日期`，下设 `### 新功能` 和 `### 升级`，写清实际操作、限制和备份方法。
+- 若增加代码、测试、截图或文档，在 [发布文件清单](../scripts/release-files.json) 中逐项登记。不要添加个人数据或凭据。核对[素材许可](../THIRD_PARTY_NOTICES.md)。导出时旧模板由首页和[发布检查清单](../RELEASE_CHECKLIST.md)自动生成。
 
-在开发工作区执行 `npm run release:prepare`，记录它输出的候选目录。进入那个目录执行 `npm run release:verify`，应得到 `ok: true`。再查看 README、教程截图、SOURCE_AUDIT.json、SOURCE_MANIFEST.json 和 RELEASE_CHECKLIST.md。
-
-自动扫描不是绝对保密证明，人工仍需检查业务信息和素材来源。任何文件修改后原哈希清单会失效；应回到开发工作区更新并重新生成，不要为了通过校验手改哈希。
-
-### 2. 建立空远程仓库
-
-登录自己的 GitHub，在 New repository 中填写名称和说明，选择可见性。准备好公开后可选 Public；尚需审查时先 Private。这里将推送已含 README、LICENSE 的本地源码，远程应建为空仓库，不再勾选初始化 README/许可证，以避免两套初始提交。[GitHub 创建仓库说明](https://docs.github.com/en/repositories/creating-and-managing-repositories/quickstart-for-repositories)
-
-### 3. 从干净目录提交
-
-下面命令中的目录、仓库地址与提交身份都要改成自己的。提交邮箱会进入 Git 历史；希望隐藏真实邮箱时，在 GitHub 邮箱设置中获取自己的 **noreply 地址**，不要照抄别人或示例地址。
+### 2. 运行本地检查
 
 ```powershell
-Set-Location 'D:\Publish\hanama-reader'
-npm run release:verify
-git init -b main
-git config user.name 'YOUR_PUBLIC_NAME'
-git config user.email 'YOUR_NOREPLY_EMAIL'
-git add .
-git status --short
-git diff --cached --stat
-git diff --cached
+npm run release:github
 ```
 
-仅在上面的目录确实是干净候选且审查无误后，继续：
+命令先验证现有的 Electron 44.4.5，再按文件清单生成全新的 `dist/source-candidate-*`。密钥、个人路径、邮箱、手机号、网络地址、图片元数据、损坏链接和哈希校验失败都会阻止发布。完整测试在单独的 `dist/qa-*` 中运行，包含桌面模拟操作，不要求真实模型账号。
+
+成功时记录 `destination` 和 `manifest`。检查候选目录中的 `SOURCE_AUDIT.json` 与 `SOURCE_MANIFEST.json`，复核差异、提交身份和每张截图。请特别检查书名、真实正文、文件路径、账号、余额、提示词和人物照片。自动扫描不能识别所有隐私。
+
+若只需制作候选，运行 `npm run release:prepare`，切换到它输出的目录后执行 `npm run release:verify`。不要在要上传的候选目录直接启动应用或测试，生成的文件会使校验失败。修正源文件后重新生成候选。
+
+### 3. 推送已审核的源码
+
+需要 Git 及仓库写入权限，使用本机 Git 凭据管理器登录。请勿把令牌写进命令、仓库地址或源码。下面的两处内容分别替换为第二步的 64 位摘要和第一步审核的 40 位提交号。
 
 ```powershell
-git commit -m "Initial public source with Chinese guides"
-git remote add origin https://github.com/OWNER/REPOSITORY.git
-git remote -v
-git push -u origin main
+$manifest = '替换为本次审核的清单摘要'
+$base = '替换为已核对的远端提交号'
+npm run release:github -- "--publish=$manifest" "--base=$base"
 ```
 
-使用 Git 凭据管理器或 SSH 完成认证，不把 Token 填进远程 URL、命令记录或源码。如果远程已有内容而推送被拒绝，先检查，不要直接 force push。官方导入流程强调先准备本地仓库再添加远程并推送。[添加本地源码到 GitHub](https://docs.github.com/en/migrations/importing-source-code/using-the-command-line-to-import-source-code/adding-locally-hosted-code-to-github)
+命令重新生成候选并跑测试。在空目录构建 Git 暂存区，逐文件比对 Git 对象和已审核内容，使用项目维护者的 GitHub noreply 邮箱，基于已有历史追加一个提交。它会一起推送 main 和版本标签，并读回二者的提交号。摘要、远端提交或版本不符，或有远端文件不在发布清单中，都会停止。遇到冲突请先核查差异，避免强行覆盖远端。
 
-### 4. 上传后复查
+### 4. 核对 GitHub Release
 
-打开仓库首页，检查 README 图片、教程跳转、LICENSE、文件列表及提交作者信息。用新的临时目录下载一次源码，验证 `runtime:check` 和启动流程。仓库里应没有 settings/story、数据库、缓存、个人脚本、模型或小说。教程图片应全是虚构示例。
+[源码发布工作流](../.github/workflows/source-release.yml) 在 main 上收到版本文件变更且提交标题为 `Release Hanama Reader v版本号` 时运行。也可在 **Actions → Hanama Reader source release → Run workflow** 选择 main 手动调用，或从本仓库其他工作流通过 `workflow_call` 调用。
 
-后续发布版本时，可创建 Git tag 和 Release，写明变更、兼容性、迁移步骤及验证情况。没有构建安装包时就写“源码发行”，不要把源码 ZIP 描述为可双击的桌面安装器。附运行时或其他二进制前要另外核对许可证与构建流程。
+工作流复查远端源码清单与版本，从更新记录提取本版说明，创建源码 Release。只在目标为当前 main 时运行，遇到已有的不同提交标签会停止，不覆盖已有 Release。它只处理已在 GitHub 上的源码，无法代替上传前的本地隐私核查。
+
+发布后查看 [main](https://github.com/zxy12138/hanama-reader)、[Releases](https://github.com/zxy12138/hanama-reader/releases) 和 [Actions](https://github.com/zxy12138/hanama-reader/actions)。下载 ZIP 到新目录，先执行 `npm run release:verify`，再执行 `npm run runtime:check` 和 `npm start`。检查教程链接、截图、版本和空白测试书架。请用隔离的 Windows 用户配置验证首次启动，保留个人书架。
 
 ## 如果发现误上传秘密
 

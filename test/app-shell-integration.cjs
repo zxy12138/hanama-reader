@@ -19,7 +19,7 @@ app.on('browser-window-created',(_,w)=>{if(started)return;started=true;w.hide();
   assert.equal(await visible('#bookJobGroup'),true);assert.equal(await visible('#pauseBookJobs'),false);
   await shot('studio');
   await js('document.getElementById("bookJobGroup").value="passage";document.getElementById("bookJobGroup").dispatchEvent(new Event("change"));document.getElementById("bookJobChars").value="800";document.getElementById("bookJobChars").dispatchEvent(new Event("input"))');
-  await click('#tasksNav');assert.equal(await visible('#pauseBookJobs'),true);assert.equal(await visible('#bookJobGroup'),false);assert.equal(await visible('#runDrawJob'),false);
+  assert.equal(await js('document.getElementById("simpleDrawingSettings").open'),false);assert.equal(await js('!!document.querySelector("[data-job-param=steps]").closest("details:not([open])")'),true);await click('#tasksNav');assert.equal(await visible('#pauseBookJobs'),false);assert.equal(await visible('#bookJobGroup'),false);assert.equal(await visible('#runDrawJob'),false);
   await js('document.dispatchEvent(new Event("hanama:open-console"))');assert.equal(await js('document.getElementById("taskConsoleDetails").open'),true);
   await shot('tasks');
   await click('#bookJobsNav');assert.equal(await js('document.getElementById("bookJobChars").value'),'800');

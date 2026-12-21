@@ -6,8 +6,8 @@ app.on('browser-window-created',(_,w)=>{w.webContents.on('console-message',e=>{i
  const js=s=>w.webContents.executeJavaScript(s),until=async f=>{for(let i=0;i<250;i++){if(await f())return;await sleep(30);}throw Error('UI timeout');};
  try{
   await until(()=>js('!!window.appShell?.workspace && document.getElementById("startupScreen").hidden'));
-  assert.equal(await js('document.querySelector("[data-workspace-tab]").draggable'),false);
-  await js('document.querySelector(".workspace-edit").click();document.getElementById("workspacePreset").value="draw";document.getElementById("workspacePreset").dispatchEvent(new Event("change"))');
+  assert.equal(await js('document.querySelector("[data-workspace-tab]").draggable'),true);
+  await js('document.getElementById("workspacePreset").value="draw";document.getElementById("workspacePreset").dispatchEvent(new Event("change"))');
   await js('window.originalPrompt=document.getElementById("promptText");originalPrompt.value="preserved prompt";document.querySelector(".reader").scrollTop=160;window.savedScroll=document.querySelector(".reader").scrollTop');
   await js(`(()=>{const tab=document.querySelector('[data-workspace-tab="prompts"]'),target=document.querySelector('[data-workspace-tab="gallery"]').closest('[data-layout-group]'),dt=new DataTransfer();tab.dispatchEvent(new DragEvent('dragstart',{bubbles:true,dataTransfer:dt}));target.querySelector('[data-workspace-edge="center"]').dispatchEvent(new DragEvent('drop',{bubbles:true,dataTransfer:dt}));})()`);
   assert.equal(await js('document.getElementById("promptText")===originalPrompt'),true);
@@ -33,15 +33,13 @@ app.on('browser-window-created',(_,w)=>{w.webContents.on('console-message',e=>{i
   w.webContents.sendInputEvent({type:'mouseDown',...edge,button:'left',clickCount:1});w.webContents.sendInputEvent({type:'mouseMove',x:edge.x-25,y:edge.y,button:'left'});w.webContents.sendInputEvent({type:'mouseUp',x:edge.x-25,y:edge.y,button:'left',clickCount:1});await sleep(80);
   const resized=await js('appShell.workspace.capture().floats[0]');assert.ok(resized.w>floating.w);assert.equal(resized.x+resized.w,floating.x+floating.w);
   await js('appShell.workspace.dockEdge("gallery","left")');
-  await js('document.querySelector(".workspace-save").click()');assert.equal(await js('appShell.workspace.dockEdge("gallery","right")'),false);const layout=await js('JSON.stringify(window.appShell.workspace.capture())');
-  await js('document.querySelector(".workspace-edit").click();document.getElementById("workspacePreset").value="focus";document.getElementById("workspacePreset").dispatchEvent(new Event("change"));document.querySelector(".workspace-cancel").click()');
-  assert.equal(await js('JSON.stringify(window.appShell.workspace.capture())'),layout);
+  assert.equal(await js('!!document.querySelector(".workspace-edit")'),false);assert.equal(await js('appShell.workspace.isEditing()'),true);
   await js('window.appShell.show("library");window.appShell.show("studio");window.appShell.show("tasks");window.appShell.show("read")');
   assert.equal(await js('document.getElementById("promptText")===originalPrompt'),true);
   const snapshot=await js('JSON.stringify(window.appShell.workspace.capture())');
-  await new Promise(r=>{w.webContents.once('did-finish-load',r);w.webContents.reload();});await w.webContents.capturePage({x:0,y:0,width:1,height:1},{stayHidden:true,stayAwake:true});
+  await new Promise(r=>{w.webContents.once('did-finish-load',r);w.webContents.reload();});await w.webContents.capturePage({x:0,y:0,width:1,height:1},{stayHidden:true,stayAwake:true}).catch(()=>sleep(150));
   await until(()=>js('!!window.appShell?.workspace && document.getElementById("startupScreen").hidden'));
-  assert.equal(await js('JSON.stringify(window.appShell.workspace.capture())'),snapshot);assert.equal(await js('document.querySelector("[data-workspace-tab]").draggable'),false);
+  assert.equal(await js('JSON.stringify(window.appShell.workspace.capture())'),snapshot);assert.equal(await js('document.querySelector("[data-workspace-tab]").draggable'),true);
   await js('hanama.invoke("panel.open",{id:"gallery"})');await until(()=>BrowserWindow.getAllWindows().length===2);
   const child=BrowserWindow.getAllWindows().find(x=>x!==w);await until(()=>child.webContents.executeJavaScript('!!document.querySelector(".native-pin")'));
   assert.equal(await child.webContents.executeJavaScript('document.querySelectorAll("#galleryGrid").length'),1);

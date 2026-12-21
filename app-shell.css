@@ -14,12 +14,13 @@
 .app-redesigned #automationPage{padding:24px 32px}.app-redesigned #bookJobsDialog.inline-automation{position:static;width:100%;max-width:940px;max-height:none;overflow:visible;border:0;border-radius:0;background:none;margin:0 auto;padding:0;box-shadow:none}.app-redesigned #bookJobsDialog .dialog-heading{display:none}.app-redesigned #bookJobsTitle{font-size:15px;font-weight:600;color:var(--ink);margin:18px 0 8px}.app-redesigned #bookJobsDialog>.note{text-align:left;font-size:11px}.app-redesigned .automation-workflow-tabs{display:flex;gap:10px;max-width:940px;margin:0 auto 16px;flex-wrap:wrap}.app-redesigned .book-job-grid{display:grid;grid-template-columns:1fr;gap:20px}.app-redesigned .book-job-card{padding:26px;border-radius:12px;background:white;border:1px solid var(--line);min-width:0}.app-redesigned .book-job-card h3{font-size:23px;margin:8px 0 12px}.app-redesigned .book-job-card p{font-size:12px;line-height:1.9}.app-redesigned .book-job-step{font-size:10px;letter-spacing:2px}.app-redesigned .book-job-card .text-field{font:13px/1.8 inherit;padding:10px 12px;border-radius:8px}.app-redesigned .book-job-card .field-label{font-size:12px;margin:14px 0 7px}.app-redesigned .book-job-card .check{font-size:12px}.app-redesigned .book-job-card .check input{width:14px;height:14px}.app-redesigned .job-estimate{padding:14px;background:#faf5f8;border-radius:8px;font-size:12px}.app-redesigned .job-details{background:white;border:1px solid var(--line);border-radius:9px;padding:14px;margin:14px 0}.app-redesigned .job-details summary{font-size:12px;color:#987687;cursor:pointer}.app-redesigned .book-job-card .drawing-grid{gap:16px}.app-redesigned .book-job-card .wide{max-width:100%;font-size:12px}.app-redesigned .book-job-card .note{text-align:left}.app-redesigned #bookJobsDialog>.dialog-actions{position:sticky;bottom:-24px;background:#fffafcf5;border:1px solid var(--line);border-radius:9px;padding:12px;z-index:2;margin-top:16px;gap:12px}.app-redesigned #bookJobMessage{margin-right:auto;font-size:12px;white-space:pre-wrap;max-width:70%}
 .app-redesigned #automationPage[data-view=studio][data-workflow=draw] [data-job-kind=clean],.app-redesigned #automationPage[data-view=studio][data-workflow=clean] [data-job-kind=draw]{display:none}
 .app-redesigned #automationPage[data-view=studio] #pauseBookJobs,.app-redesigned #automationPage[data-view=studio] #taskConsoleDetails{display:none}
-.app-redesigned #automationPage[data-view=studio].has-draw-job:not(.has-draw-draft) #runDrawJob{display:none}
 .app-redesigned #automationPage[data-view=studio] #resumeOriginalDraw{display:none}
 .app-redesigned #automationPage[data-view=studio] .task-billing-summary{display:none}.app-redesigned .task-billing-summary{padding:12px;background:#faf5f8;border-radius:8px;color:var(--muted)}
 .app-redesigned #automationPage[data-view=tasks] .automation-workflow-tabs,.app-redesigned #automationPage[data-view=tasks] .job-setup-control,.app-redesigned #automationPage[data-view=tasks] #cleanJobPreview,.app-redesigned #automationPage[data-view=tasks] #resetCleanJob{display:none}
 .app-redesigned #automationPage[data-view=tasks].has-draw-draft #runDrawJob{display:none}
 .app-redesigned #automationPage[data-view=studio] #allBookTasks{display:none}
+.app-redesigned #galleryBatchTask{border-top:0}
+.app-redesigned #galleryBatchTask[hidden]{display:none}
 .app-redesigned #allBookTasks{max-width:940px;margin:0 auto 26px;background:white;border:1px solid var(--line);border-radius:12px;padding:22px}.app-redesigned #allBookTasks h2{font-size:18px;margin:0 0 8px}.app-redesigned .all-tasks-note{font-size:12px;color:var(--muted)}.app-redesigned #allBookTaskList{max-height:320px;overflow:auto}.app-redesigned .all-book-task{display:flex;justify-content:space-between;align-items:center;gap:20px;padding:14px 0;border-top:1px solid var(--line)}.app-redesigned .all-book-task>div{min-width:0;flex:1}.app-redesigned .all-book-task b{font-size:13px;overflow-wrap:anywhere}.app-redesigned .all-book-task p{font-size:12px;margin:6px 0 0;color:var(--muted);white-space:pre-wrap;overflow-wrap:anywhere}.app-redesigned .all-book-task .btn{flex:none}
 .app-redesigned #automationPage[data-view=tasks]:not(.has-draw-job) #runDrawJob,.app-redesigned #automationPage[data-view=tasks]:not(.has-clean-job) #runCleanJob,.app-redesigned #automationPage[data-view=studio] .task-clean-setup{display:none}
 .app-redesigned #taskConsoleDetails{max-width:940px;margin:24px auto;border:1px solid var(--line);border-radius:10px;background:#fff}.app-redesigned #taskConsoleDetails>summary{cursor:pointer;padding:18px 22px;font-size:13px;color:#9e5c7c}.app-redesigned #modelConsole{position:static;inset:auto;max-height:none;height:auto;width:auto;box-shadow:none;border:0;background:white;z-index:auto}.app-redesigned #modelConsole .console-heading{flex-wrap:wrap;position:static}.app-redesigned #modelConsole #consoleLog{max-height:65vh;min-height:150px;overflow:auto}.app-redesigned #consoleClose{display:none}
@@ -33,3 +34,45 @@
 .app-redesigned #automationPage[data-view=studio] #skipTextJob,
 .app-redesigned #automationPage[data-view=studio] #retryCleanIssues,
 .app-redesigned #automationPage[data-view=studio].has-clean-job #runCleanJob{display:none}
+/* Daily drawing uses one action area; technical controls stay collapsed. */
+.app-redesigned #automationPage[data-view=studio].has-draw-recovery:not(.has-draw-draft) #runDrawJob{display:none}
+#uncertainImage{border:1px solid var(--line);border-radius:10px;padding:12px 16px;margin-top:12px;background:#fff8f6}
+#uncertainImage p{margin:0 0 10px}
+#uncertainImage .btn{margin:0 8px 6px 0}
+.app-redesigned #automationPage[data-view=studio] #pauseBookJobs:not([hidden]){display:inline-flex}
+.app-redesigned #automationPage[data-view=tasks]:not(.has-clean-job) [data-job-kind=clean],.app-redesigned #automationPage[data-view=tasks]:not(.has-draw-job) [data-job-kind=draw]{display:none}
+#simpleDrawingSettings{padding:14px 18px;background:#fffafc;border:1px solid var(--line);border-radius:12px}
+#simpleDrawingSettings>summary,#drawingCostDetails>summary,#allTasksDetails>summary{cursor:pointer;font-size:13px;font-weight:600}
+#simpleDrawingSettings[open]>summary{margin-bottom:16px}
+#simpleDrawingSummary{padding:14px 18px;background:#f9edf3;border-radius:10px;white-space:normal}
+#restartDrawingDialog,#afterImageTakeoverDialog{width:min(550px,92vw)}
+#afterImageTakeoverEstimate{padding:12px 14px;border-radius:8px;background:var(--paper,#fff8fb);line-height:1.6}
+#restartDrawingDialog .format{display:flex;gap:12px;align-items:center;cursor:pointer}
+#allTasksDetails{padding:16px;border:1px solid var(--line);border-radius:12px;background:#fffafc}
+.app-redesigned .book-job-step{display:none}
+.app-redesigned .book-job-card{padding:20px 24px}
+.app-redesigned .book-job-card h3{font-size:21px;margin:0 0 10px}
+.app-redesigned #simpleDrawingSummary{min-height:0;padding:10px 14px;margin:12px 0}
+.app-redesigned #drawJobProgress{margin-top:8px}
+.app-redesigned #bookInsertedImageCount{font-weight:600;color:var(--ink);margin:0 0 12px}
+.app-redesigned #drawExtensionPanel{padding:12px 14px;margin:12px 0;background:#faf5f8;border-radius:8px}
+.app-redesigned #drawExtensionEstimate{margin:0;color:var(--ink)}
+#afterImagePanel{display:flex;align-items:center;gap:8px 16px;flex-wrap:wrap;padding:12px 14px;margin:8px 0 16px;border:1px solid var(--line);border-radius:8px}
+#afterImagePanel[hidden]{display:none}
+#afterImageEstimate{margin:0;flex:1 1 220px}
+.app-redesigned #simpleDrawingSettings{margin-top:20px}
+.app-redesigned #runDrawJob[hidden]{display:none!important}
+/* Independent, always available bookshelf width; no layout edit mode required. */
+.app-redesigned .app{position:relative}
+.app-redesigned:not(.focus-mode) .app,.app-redesigned:not(.focus-mode).gallery-docked .app{grid-template-columns:var(--sidebar-width,194px) minmax(0,1fr)}
+#sidebarDivider{position:absolute;left:calc(var(--sidebar-width,194px) - 4px);top:0;bottom:0;width:8px;z-index:45;cursor:col-resize;touch-action:none}
+#sidebarDivider::after{content:'';position:absolute;left:3px;top:40%;height:64px;width:3px;border-radius:3px;background:#d9b4c7}
+#sidebarDivider:hover,#sidebarDivider:focus-visible,.sidebar-resizing #sidebarDivider{background:#c3658426;outline:none}
+#sidebarDivider:hover::after,#sidebarDivider:focus-visible::after{background:var(--pink)}
+.sidebar-resizing,.sidebar-resizing *{cursor:col-resize!important;user-select:none!important}
+.app-redesigned.focus-mode #sidebarDivider{display:none}
+@media(max-width:600px){#sidebarDivider{display:none}}
+/* Resize only the guide during pointer movement; commit the book layout on release. */
+.sidebar-resizing #sidebarDivider{will-change:transform;background:var(--pink);width:3px}
+.app-redesigned .all-book-task>.all-book-task-actions{flex:0 0 auto;display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end}
+.sidebar-resizing #sidebarDivider[data-preview]::before{content:attr(data-preview);position:absolute;top:45%;left:10px;background:#fffafc;border:1px solid var(--line);border-radius:6px;padding:4px 8px;white-space:nowrap;color:var(--ink)}

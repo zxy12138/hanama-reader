@@ -3,8 +3,23 @@
   function offset(text,value){let n=Math.max(0,Math.min(text.length,Math.trunc(Number(value)||0)));if(n>0&&n<text.length&&/[\uD800-\uDBFF]/.test(text[n-1])&&/[\uDC00-\uDFFF]/.test(text[n]))n--;return n;}
   function anchor(story,value){const m=story.messages.find(m=>m.id===value?.messageId);if(!m)throw Error('文字位置不属于当前故事');const text=textOf(m);const n=value.offset===undefined?text.length:Number(value.offset);if(!Number.isInteger(n)||n<0||n>text.length)throw Error('文字位置已失效，请重新选择');return {messageId:m.id,offset:offset(text,n)};}
   function segments(message,analysis,original=false){let pos=0;return (original?[{text:textOf(message),hidden:false}]:analysis.segments).map(s=>{const from=pos;pos+=s.text.length;return {...s,from,to:pos};});}
+  const messageIndexes=new WeakMap();
+  const bodyImage=image=>image.kind!=='cover'&&!image.pending&&!image.deletedAt;
+  function insertedImages(story){
+    const placed=new Map(),messages=story.messages;
+    if(!messages?.length||!story.images?.length)return placed;
+    let index=messageIndexes.get(messages);
+    if(!index||index.revision!==story.contentRevision||index.length!==messages.length){
+      index={ids:new Set(messages.map(message=>message.id)),revision:story.contentRevision,length:messages.length};
+      messageIndexes.set(messages,index);
+    }
+    for(const image of story.images){
+      if(image.id&&bodyImage(image)&&image.afterId!=null&&index.ids.has(image.afterId))placed.set(image.id,image);
+    }
+    return placed;
+  }
   function flow(message,analysis,images,original=false){
-    const parts=segments(message,analysis,original),text=textOf(message),items=images.filter(i=>i.afterId===message.id&&!i.pending).map((image,index)=>{
+    const parts=segments(message,analysis,original),text=textOf(message),items=images.filter(i=>i.afterId===message.id&&bodyImage(i)).map((image,index)=>{
       let at=offset(text,image.offset===undefined?text.length:image.offset);
       if(!original){const hidden=parts.find(s=>s.hidden&&s.from<at&&at<s.to);if(hidden)at=hidden.to;}
       return {type:'image',image,offset:at,index};
@@ -18,18 +33,44 @@
    else out.push({...s,...(s.hidden?{hiddenChars:s.text.length}:{})});}return out;}
   function index(story){let total=0;const rows=story.messages.map(m=>{const start=total;total+=textOf(m).length+1;return {message:m,start,end:total-1};});return {rows,total:Math.max(0,total-1)};}
   function absolute(story,a){const valid=anchor(story,a),row=index(story).rows.find(r=>r.message.id===valid.messageId);return row.start+valid.offset;}
-  function fromAbsolute(story,n){const {rows}=index(story);const row=rows.find(r=>n<=r.end)||rows.at(-1);return {messageId:row.message.id,offset:offset(textOf(row.message),n-row.start)};}
-  function chapters(story,rules=[]){
-    if(!story.messages.length)return [];
-    const analyzed=model.analyzeMessages(story.messages,rules),{rows,total}=index(story),heads=[];
-    for(const [i,row] of rows.entries())for(const s of segments(row.message,analyzed.messages[i])){
-      if(s.hidden)continue;
-      const re=/^(?:[ \t]*#{1,3}[ \t]+[^\n]{1,75}|[ \t]*(?:第[〇零一二三四五六七八九十百千万两\d]+[章节卷回部]|Chapter[ \t]+\d+)[^\n]{0,65})$/gim;let match;
-      while((match=re.exec(s.text))){const at=row.start+s.from+match.index;if(at>row.start&&textOf(row.message)[s.from+match.index-1]!=='\n')continue;heads.push({title:match[0].trim().replace(/^#+\s*/,''),at});}
+  // Line starts in the clean view may follow hidden prefixes in the raw message.
+  function* visibleLines(analysis){
+    const {text,segments}=analysis;
+    let segment=0,raw=0,visible=0,start=0;
+    while(start<text.length){
+      const newline=text.indexOf('\n',start),end=newline<0?text.length:newline;
+      const line=text.slice(start,end);
+      if(line.trim()){
+        while(segment<segments.length){
+          const part=segments[segment];
+          if(!part.hidden&&visible+part.text.length>start)break;
+          raw+=part.text.length;
+          if(!part.hidden)visible+=part.text.length;
+          segment++;
+        }
+        yield {text:line,offset:raw+start-visible,visibleOffset:start};
+      }
+      start=end+1;
     }
-    if(!heads.length)return rows.map((r,i)=>({id:'message-'+i,title:`对话 ${i+1} · ${r.message.name}`,start:{messageId:r.message.id,offset:0},end:{messageId:r.message.id,offset:textOf(r.message).length},fallback:true}));
-    if(heads[0].at>0)heads.unshift({title:'序言 / 章节前内容',at:0});
-    return heads.map((h,i)=>({id:'chapter-'+i,title:h.title,start:fromAbsolute(story,h.at),end:fromAbsolute(story,heads[i+1]?.at??total),fallback:false}));
+  }
+  function isChapterHeading(line){
+    return /^(?:[ \t]*#{1,3}[ \t]+[^\n]{1,75}|[ \t]*(?:第[〇零一二三四五六七八九十百千万两\d]+[章节卷回部]|Chapter[ \t]+\d+)[^\n]{0,65})$/i.test(line);
+  }
+  function chapters(story,rules=[]){
+    const messages=story.messages;
+    if(!messages.length)return [];
+    const analyzed=model.analyzeMessages(messages,rules),heads=[];
+    let hasPreface=false;
+    for(const [index,message] of messages.entries()){
+      for(const line of visibleLines(analyzed.messages[index])){
+        if(isChapterHeading(line.text))heads.push({title:line.text.trim().replace(/^#+\s*/,''),start:{messageId:message.id,offset:line.offset}});
+        else if(!heads.length)hasPreface=true;
+      }
+    }
+    if(!heads.length)return messages.map((m,i)=>({id:'message-'+i,title:`对话 ${i+1} · ${m.name}`,start:{messageId:m.id,offset:0},end:{messageId:m.id,offset:textOf(m).length},fallback:true}));
+    const first=messages[0],last=messages.at(-1);
+    if(hasPreface)heads.unshift({title:'序言 / 章节前内容',start:{messageId:first.id,offset:0}});
+    return heads.map((h,i)=>({id:'chapter-'+i,title:h.title,start:h.start,end:heads[i+1]?.start??{messageId:last.id,offset:textOf(last).length},fallback:false}));
   }
   function source(story,rules,scope={mode:'messages',from:0,to:0}){
     if(!story.messages.length)throw Error('请先导入故事');
@@ -58,5 +99,5 @@
       batch.push({...p,text:p.text.slice(at,end),start:p.start+at,end:p.start+end});size+=end-at;at=end;if(size>=limit){out.push(batch);batch=[];size=0;}
     }}if(batch.length)out.push(batch);if(out.length>10)throw Error('范围过大，超过 10 批；请缩小章节或对话范围，分次处理');return out;
   }
-  return {offset,anchor,segments,flow,chapters,source,batches,absolute};
+  return {offset,anchor,segments,flow,visibleLines,isChapterHeading,chapters,source,batches,absolute,insertedImages};
 });

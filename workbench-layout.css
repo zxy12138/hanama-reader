@@ -26,3 +26,23 @@
 .workspace-outer-targets [data-outer-edge=top],.workspace-outer-targets [data-outer-edge=bottom]{left:55px;right:55px;height:40px}
 .workspace-outer-targets [data-outer-edge=top]{top:0}.workspace-outer-targets [data-outer-edge=bottom]{bottom:0}
 .workspace-outer-targets button.over{background:var(--pink);color:white;border-style:solid}
+
+#studio-assistant>.studio-content{display:flex;min-height:0;container-type:inline-size}
+#assistantPanel{
+  flex:1;min-width:0;min-height:255px;display:flex;flex-direction:column;gap:8px;
+}
+#assistantPanel[hidden]{display:none}
+#assistantStatus{margin:0;color:var(--muted);font-size:12px;line-height:1.5;overflow-wrap:anywhere}
+.assistant-shortcuts summary{cursor:pointer;font-size:12px;color:var(--pink)}
+.assistant-shortcuts .chips{display:flex;flex-wrap:wrap;margin:6px 0 0}
+#assistantPanel .chat-log{flex:1;min-height:76px;max-height:none;padding:10px;overscroll-behavior:contain}
+#assistantPanel .chat-compose{display:grid;grid-template-columns:minmax(0,1fr) auto auto;align-items:end;gap:6px;margin:0}
+#assistantPanel .chat-compose textarea{margin:0;min-width:0;max-height:120px}
+#assistantPanel .chat-compose button{width:auto}
+.assistant-actions{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:6px}
+.assistant-actions .btn{padding:4px 9px;font-size:11px}
+@container(max-width:460px){
+  #assistantPanel .chat-compose{grid-template-columns:1fr auto}
+  #assistantPanel .chat-compose textarea{grid-column:1/-1}
+  #assistantPanel .chat-compose button{justify-self:end}
+}

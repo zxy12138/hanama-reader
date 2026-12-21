@@ -4,9 +4,9 @@ window.BookDrawingUI={create({container,run,getState,onState,onEdit,refresh}){
  <label class="field-label">绘图模型<select class="text-field" data-job-param="model">${['5-full','5-curated','4-5-full','4-5-curated','4-full','4-curated','3','furry-3'].map(m=>`<option value="nai-diffusion-${m}">NovelAI ${m}</option>`).join('')}</select></label>
  <label class="field-label">尺寸预设<select class="text-field" data-size><option value="1216x832">横图 · 1216 × 832</option><option value="832x1216">竖图 · 832 × 1216</option><option value="1024x1024">方图 · 1024 × 1024</option><option value="1536x1024">大横图 · 1536 × 1024</option><option value="1024x1536">大竖图 · 1024 × 1536</option><option value="custom">自定义</option></select></label>
  <div class="drawing-grid">${[['width','宽度（像素）',64,2048,64],['height','高度（像素）',64,2048,64],['steps','步数',1,50,1],['scale','提示词引导强度',0,10,.1],['seed','种子（-1 随机）',-1,4294967295,1]].map(([k,label,min,max,step])=>`<label>${label}<input class="text-field" data-job-param="${k}" type="number" min="${min}" max="${max}" step="${step}"></label>`).join('')}</div>
- <p class="note">宽高为 64 的倍数，总像素不超过 3,145,728。参数随任务保存，继续任务时沿用；修改后点击开始将新建任务，已有图片保留。</p>
+ <p class="note">宽高为 64 的倍数，总像素不超过 3,145,728。参数随任务保存，继续任务时沿用；修改后开始新任务时，可选择移出旧配图或保留追加。</p>
  <button class="btn" data-balance-refresh>检测连接 / 刷新余额</button><p data-balance role="status">余额尚未查询</p><p data-balance-error role="status"></p>
- <p class="note">余额差额来自生成前后查询；其他客户端同时消费、充值会影响差额。未知扣费不会记为 0。V5 免费额度可能在任务中耗尽，逐张费用以服务端为准。</p></details>`);
+ <p class="note">独立出图时按生成前后的账户余额核对费用。多本书的扣费区间重叠时，余额差额无法分到每张图。实际扣费以服务端记录为准，其他客户端消费、充值和 V5 额度变化也会影响核对。</p></details>`);
  const $=s=>container.querySelector(s);let account=null,querying=false;
  container.insertAdjacentHTML('afterbegin',`<details class="job-details"><summary>高级 · 角色、服装与画风</summary>
  <label class="check"><input type="checkbox" data-auto-characters checked>自动统一角色与服装（推荐）</label><p class="note">自动建立人物档案、记住已用服装，正文明确换装时再更换。未知外貌在后文有依据时补齐，手动设定不覆盖；远程对话人物不强行入镜。会使用大模型额度。</p>

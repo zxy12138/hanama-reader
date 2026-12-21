@@ -2,6 +2,8 @@ window.ReaderUI = {
   create({run, onState, notify}) {
     const el=id=>document.getElementById(id), $=s=>document.querySelector(s);
     const model=window.ReaderModel, layout=window.StoryLayout, reader=el('reader'), storyNode=$('.story');
+    $('.story-heading .eyebrow').replaceChildren(el('progress'));
+    const toolbarRow=reader.querySelector('.reader-toolbar'),readingToolbar=document.createElement('div');readingToolbar.className='reader-header';toolbarRow.before(readingToolbar);readingToolbar.append(toolbarRow);let readingToolbarHeight=0;if(readingToolbar){new ResizeObserver(()=>{readingToolbarHeight=readingToolbar.getBoundingClientRect().height;reader.style.setProperty('--reading-toolbar-height',readingToolbarHeight+'px');}).observe(readingToolbar);}
     const panelName=new URLSearchParams(location.search).get('panel'),panelWindow=!!panelName&&panelName!=='reader';
     let state, drafts=[], activeRule=0, original=false, undo=null, selected=null, restoring=false;
     let readingMode='clean';try{if(localStorage.getItem('hanama.reader.view')==='review')readingMode='review';}catch{}
@@ -15,11 +17,33 @@ window.ReaderUI = {
       el('selectionMenu').hidden=true;render(pos);document.dispatchEvent(new CustomEvent('hanama:reader-view',{detail:{mode:original?'source':readingMode}}));
     }
     let pendingPosition=null,pendingImageLocation=null,imageLocationTimer,renderingPosition=null;
-    function finishImageLocation(){if(!pendingImageLocation||restoring||panelWindow)return;const id=pendingImageLocation;pendingImageLocation=null;const figure=[...storyNode.querySelectorAll('.story-picture')].find(n=>n.dataset.imageId===id);if(!figure){notify('图片已移除或位置已变化，请刷新图库');return;}storyNode.querySelectorAll('.located-picture').forEach(n=>n.classList.remove('located-picture'));figure.scrollIntoView({block:'center',behavior:'instant'});figure.classList.add('located-picture');figure.tabIndex=-1;figure.focus({preventScroll:true});clearTimeout(imageLocationTimer);imageLocationTimer=setTimeout(()=>figure.classList.remove('located-picture'),5000);savePosition();}
+    function finishImageLocation(){
+      const target=pendingImageLocation;
+      if(!target||target.settling||restoring||panelWindow)return;
+      if(target.storyId!==state.story.id){pendingImageLocation=null;return;}
+      const figure=[...storyNode.querySelectorAll('.story-picture')].find(n=>n.dataset.imageId===target.id);
+      if(!figure){pendingImageLocation=null;notify('图片已移除或位置已变化，请刷新图库');return;}
+      storyNode.querySelectorAll('.located-picture').forEach(n=>n.classList.remove('located-picture'));
+      figure.classList.add('located-picture');figure.tabIndex=-1;figure.focus({preventScroll:true});
+      clearTimeout(imageLocationTimer);imageLocationTimer=setTimeout(()=>figure.classList.remove('located-picture'),5000);
+      target.settling=true;
+      let frames=0,stable=0;
+      function center(){
+        if(pendingImageLocation!==target)return;
+        if(restoring||!figure.isConnected){target.settling=false;finishImageLocation();return;}
+        const before=reader.scrollTop;
+        figure.scrollIntoView({block:'center',behavior:'instant'});
+        // Nearby long text chunks receive their actual height after scrolling into view.
+        stable=Math.abs(before-reader.scrollTop)<1?stable+1:0;
+        if(++frames<12&&stable<3){requestAnimationFrame(center);return;}
+        pendingImageLocation=null;savePosition();
+      }
+      center();
+    }
     document.addEventListener('hanama:reader-ready',finishImageLocation);
     document.addEventListener('hanama:workspace-visible',()=>{
       const id=state?.story.id,pos=readPosition();if(!id||!pos||pendingImageLocation||restoring&&renderingPosition)return;
-      const restore=()=>{if(state?.story.id!==id||!reader.getClientRects().length||pendingImageLocation)return;const epoch=++renderEpoch;restoring=true;pendingPosition=pos;clearTimeout(saveTimer);let ticks=0,stable=0;const settle=()=>{if(epoch!==renderEpoch)return;if(!reader.getClientRects().length){pendingPosition=null;restoring=false;return;}const before=reader.scrollTop;restorePosition(pos);stable=Math.abs(before-reader.scrollTop)<1?stable+1:0;if(++ticks<12&&stable<3){requestAnimationFrame(settle);return;}pendingPosition=null;restoring=false;savePosition();bookmarkMarks.update();};requestAnimationFrame(settle);};
+      const restore=()=>{if(state?.story.id!==id||!reader.getClientRects().length||pendingImageLocation)return;const epoch=++renderEpoch;restoring=true;pendingPosition=pos;clearTimeout(saveTimer);let ticks=0,stable=0;const settle=()=>{if(epoch!==renderEpoch)return;if(!reader.getClientRects().length){pendingPosition=null;restoring=false;return;}const before=reader.scrollTop;restorePosition(pos);stable=Math.abs(before-reader.scrollTop)<1?stable+1:0;if(++ticks<12&&stable<3){requestAnimationFrame(settle);return;}pendingPosition=null;restoring=false;savePosition();bookmarkMarks.update();finishImageLocation();};requestAnimationFrame(settle);};
       if(restoring)document.addEventListener('hanama:reader-ready',restore,{once:true});else requestAnimationFrame(restore);
     });
     let hits=[], hitIndex=-1, searchedQuery=null, searchTimer, saveTimer, renderEpoch=0,lastRenderSignature='';
@@ -31,25 +55,58 @@ window.ReaderUI = {
     el('rules').innerHTML=`<h3>排除规则</h3><p class="desc">选中正文，直接设为起点或终点。规则应用后仍保留在这里，随时修改。</p><div id="rulesList"></div><button class="add-rule" id="newRule">＋ 添加规则</button><div class="rule-actions"><div id="ruleSummary" role="status"></div><button class="btn primary wide" id="saveRules">应用全部规则</button><button class="btn wide" id="undoRules" disabled>撤销上次应用</button><p class="note">精确文本 · 支持跨行、跨消息<br>被排除的内容可在正文展开查看，导出时移除。</p></div>`;
     $('.read-controls').insertAdjacentHTML('afterbegin','<button id="searchOpen" title="搜索正文 Ctrl+F">⌕ 搜索</button>');
     el('readingView').insertAdjacentHTML('afterbegin',`<div id="searchBar" class="search-bar" hidden><input id="searchQuery" type="search" placeholder="搜索正文…" aria-label="搜索正文"><span id="searchCount" role="status">0 / 0</span><button class="btn" id="searchPrev" aria-label="上一个结果">↑</button><button class="btn" id="searchNext" aria-label="下一个结果">↓</button><button class="btn" id="searchClose" aria-label="关闭搜索">×</button><label><input id="searchExcluded" type="checkbox">包含已排除内容</label></div>`);
+    // One sticky surface keeps search and actions from overlapping at any scroll offset.
+    readingToolbar.append(el('searchBar'));
+    const controls=$('.read-controls'),more=document.createElement('details');
+    more.className='reader-more';more.innerHTML='<summary title="更多阅读操作">更多 <span aria-hidden="true">⌄</span></summary><div class="reader-more-menu" aria-label="更多阅读操作"></div>';
+    controls.append(more);
+    const primaryIds=new Set(['searchOpen','fontBtn']);
+    function organizeReadingActions(){for(const child of [...controls.children]){if(child!==more&&child.tagName==='BUTTON'&&!primaryIds.has(child.id))more.lastElementChild.append(child);}}
+    new MutationObserver(organizeReadingActions).observe(controls,{childList:true});organizeReadingActions();
+    more.addEventListener('click',event=>{if(event.target.closest('button')&&!event.target.closest('button').disabled)more.open=false;});
+    document.addEventListener('pointerdown',event=>{if(!more.contains(event.target))more.open=false;});
+    document.addEventListener('keydown',event=>{if(event.key==='Escape'&&more.open){more.open=false;more.firstElementChild.focus();}});
+    el('focusBtn').textContent='沉浸阅读';
     document.body.insertAdjacentHTML('beforeend',`<div id="selectionMenu" class="selection-menu" role="toolbar" aria-label="选中文本操作" hidden><span id="selectionTarget"></span><button data-selection="start">设为起点</button><button data-selection="end">设为终点</button><button data-selection="image">在本条后插图</button><button data-selection="prompt">用于画面描述</button></div>`);
     document.querySelector('[data-selection="prompt"]').textContent='将这些用于生图';
     document.querySelector('[data-selection="image"]').textContent='在选文后插入本地图片';
-    el('selectionMenu').insertAdjacentHTML('beforeend','<button data-selection="hide">屏蔽选中内容</button><button data-selection="hideRepeated">屏蔽全文相同内容</button>');
+    el('selectionMenu').insertAdjacentHTML('beforeend','<button data-selection="editText">修改 / 删除文字</button><button data-selection="hide">屏蔽选中内容</button><button data-selection="hideRepeated">屏蔽全文相同内容</button>');
     el('selectionMenu').insertAdjacentHTML('beforeend','<button data-selection="bookmark">添加书签</button>');
-    const bookmarkBox=document.createElement('details');bookmarkBox.id='bookmarksBox';bookmarkBox.open=false;
-    bookmarkBox.innerHTML='<summary>本书书签 <span id="bookmarkCount">0</span></summary><p class="note">选中正文即可添加；点击书签跳转。</p><div id="bookmarkList"></div>';
-    $('.tools .tool-title').after(bookmarkBox);
+    const bookmarkBox=document.createElement('dialog');
+    bookmarkBox.id='bookmarksBox';
+    bookmarkBox.setAttribute('aria-labelledby','bookmarksTitle');
+    bookmarkBox.innerHTML='<div class="dialog-heading"><h2 id="bookmarksTitle">本书书签 <span id="bookmarkCount"></span></h2><button class="btn" type="button">关闭</button></div><div id="bookmarkList"></div>';
+    document.body.append(bookmarkBox);
+    bookmarkBox.querySelector('button').onclick=()=>bookmarkBox.close();
+    bookmarkBox.addEventListener('click',event=>{
+      const rect=bookmarkBox.getBoundingClientRect();
+      if(event.target===bookmarkBox&&(event.clientX<rect.left||event.clientX>rect.right||event.clientY<rect.top||event.clientY>rect.bottom))bookmarkBox.close();
+    });
+    const manageBookmarks=document.createElement('button');
+    manageBookmarks.id='manageBookmarks';
+    manageBookmarks.textContent='管理书签';
+    more.lastElementChild.prepend(manageBookmarks);
+    manageBookmarks.onclick=()=>bookmarkBox.showModal();
     function jumpBookmark(item){if(!state.story.messages.some(m=>m.id===item.start.messageId)){notify('书签对应的正文已不存在');return;}view(false);const resume={messageId:item.start.messageId,rawOffset:item.start.offset,viewportY:80};const i=state.story.messages.findIndex(m=>m.id===item.start.messageId),analysis=model.analyzeMessages(state.story.messages,state.rules),hidden=layout.segments(state.story.messages[i],analysis.messages[i]).some(s=>s.hidden&&s.from<=item.start.offset&&s.to>item.start.offset);if(isClean()&&hidden){setReadingMode('review',resume);notify('书签位于已屏蔽内容，已切换到整理视图');}else render(resume);}
     const bookmarkMarks=BookmarkMarks.create({reader,storyNode,getStory:()=>state?.story,jump:jumpBookmark});
+    el('bookmarkRail').addEventListener('contextmenu',event=>{
+      const marker=event.target.closest('.bookmark-marker');
+      if(!marker)return;
+      event.preventDefault();
+      bookmarkBox.showModal();
+      const row=[...el('bookmarkList').children].find(item=>item.dataset.bookmarkId===marker.dataset.bookmarkId);
+      row?.querySelector('.bookmark-remove')?.focus();
+    });
     function renderBookmarks(){
       bookmarkMarks.update();
       const list=el('bookmarkList');list.replaceChildren();const items=state?.story.bookmarks||[];el('bookmarkCount').textContent=items.length;
       if(!items.length){const empty=document.createElement('p');empty.className='note';empty.textContent='这本书还没有书签';list.append(empty);return;}
       for(const [i,item] of items.entries()){
         const row=document.createElement('div');row.className='bookmark-row';row.dataset.bookmarkId=item.id;
-        const jump=document.createElement('button');jump.className='bookmark-jump';jump.textContent=item.excerpt;jump.title='跳转到书签 '+(i+1);jump.style.borderLeft='3px solid '+bookmarkMarks.color(item);jump.onclick=()=>jumpBookmark(item);
+        const jump=document.createElement('button');jump.className='bookmark-jump';jump.textContent=item.excerpt;jump.title='跳转到书签 '+(i+1);jump.style.borderLeft='3px solid '+bookmarkMarks.color(item);
 
-        const remove=document.createElement('button');remove.className='bookmark-remove btn';remove.textContent='×';remove.setAttribute('aria-label','删除书签 '+(i+1));remove.title='删除这个书签';remove.onclick=async()=>{remove.disabled=true;try{state=await run('bookmark.remove',{storyId:state.story.id,id:item.id});onState(state);renderBookmarks();notify('书签已删除');}catch(e){remove.disabled=false;notify(e.message);}};
+        const remove=document.createElement('button');remove.className='bookmark-remove btn';remove.textContent='取消书签';remove.setAttribute('aria-label','删除书签 '+(i+1));remove.title='删除这个书签';remove.onclick=async()=>{remove.disabled=true;try{state=await run('bookmark.remove',{storyId:state.story.id,id:item.id});onState(state);renderBookmarks();notify('书签已删除');}catch(e){remove.disabled=false;notify(e.message);}};
+        jump.onclick=()=>{bookmarkBox.close();jumpBookmark(item);};
         row.append(jump,remove);list.append(row);
       }
     }
@@ -134,7 +191,7 @@ window.ReaderUI = {
     el('saveRules').onclick=()=>apply(clone(drafts));el('undoRules').onclick=()=>undo&&apply(clone(undo),true);
     function capturePosition() {
       const blocks=storyNode.children;if(panelWindow||!blocks.length||!blocks[0].classList.contains('message-block')||el('readingView').hidden||reader.getBoundingClientRect().height<=0||storyNode.getBoundingClientRect().width<=0)return null;
-      const top=reader.getBoundingClientRect().top+8;
+      const top=Math.max(reader.getBoundingClientRect().top+8,readingToolbar?.getBoundingClientRect().bottom+8||0);
       // Messages are vertically ordered; do not measure every earlier message on scroll.
       let lo=0,hi=blocks.length-1;while(lo<hi){const mid=(lo+hi)>>1;if(blocks[mid].getBoundingClientRect().bottom>top)hi=mid;else lo=mid+1;}const block=blocks[lo],rect=block.getBoundingClientRect();
       const pos={messageId:block.dataset.id,offset:(top-rect.top)/Math.max(1,rect.height),scrollTop:reader.scrollTop,original,readingMode,updated:Date.now()};
@@ -179,22 +236,23 @@ window.ReaderUI = {
     function render(resume) {
       if(!state)return;
       if(panelWindow)return;
+      // Renaming only changes book labels; keep the body, its scroll position and inserted images in place.
+      el('chapterTitle').textContent=state.story.messages.length?state.story.title:'从一段对话开始';
+      el('exportName').value=state.story.title;
+      $('.crumb b').textContent=state.story.title;
       const signature=JSON.stringify([state.story.id,state.story.contentRevision,state.story.messages.map(m=>[m.id,m.text.length]),state.rules,state.story.images.map(p=>[p.id,p.pending,p.offset,p.afterId,p.deletedAt]),original,readingMode]);
       if(!resume&&signature===lastRenderSignature)return;lastRenderSignature=signature;
       const pos=resume||pendingPosition||capturePosition(),epoch=++renderEpoch;renderingPosition=pos;restoring=true;clearTimeout(saveTimer);if(resume)view(false);document.body.classList.remove('source-mode');
       const mode=original?'source':readingMode;reader.dataset.readingMode=mode;
       for(const [id,value] of [['readingBtn','clean'],['reviewBtn','review'],['sourceBtn','source']]){el(id).classList.toggle('on',mode===value);el(id).setAttribute('aria-pressed',String(mode===value));}
-      el('sourceBtn').textContent='完整原文';el('readingBtn').textContent='纯净阅读';
+      const fullTextLabel=state.story.manuscript?'完整主稿':'完整原文';
+      el('sourceBtn').textContent=fullTextLabel;el('readingBtn').textContent='纯净阅读';
       el('searchExcluded').disabled=isClean();if(isClean())el('searchExcluded').checked=false;
       el('searchExcluded').parentElement.title=isClean()?'切换到整理视图后可搜索已屏蔽内容':'';
       const {story}=state,analysis=model.analyzeMessages(story.messages,state.rules);
         el('undoManualHide').disabled=!story.manualHideHistory?.length;
-      el('chapterTitle').textContent=story.messages.length?story.title:'从一段对话开始';
-      el('progress').textContent=`${story.messages.length} 条消息`;
-      el('exportName').value=story.title;
-      $('.story-heading p').textContent=original?'完整原文 · 所有屏蔽仍然保留，导出不包含屏蔽内容':isClean()?'纯净阅读 · 已屏蔽的内容与标记不显示':'整理视图 · 点击屏蔽标记可展开原文或恢复正文';
-      $('.story-heading .eyebrow').textContent='YOUR STORY';
-      $('.crumb b').textContent=story.title;
+      el('progress').textContent=`${story.messages.length.toLocaleString()} 条消息 · ${layout.insertedImages(story).size.toLocaleString()} 张正文配图`;
+      $('.story-heading p').textContent=original?(story.manuscript?'完整主稿 · 显示目前保存的全部正文':'完整原文 · 所有屏蔽仍然保留，导出不包含屏蔽内容'):isClean()?'纯净阅读 · 已屏蔽的内容与标记不显示':'整理视图 · 点击屏蔽标记可展开原文或恢复正文';
       $('.chapters').replaceChildren();el('nextChapter').hidden=true;
       storyNode.innerHTML=story.messages.map((m,i)=>{
         const pieces=layout.flow(m,analysis.messages[i],story.images||[],original);
@@ -203,7 +261,7 @@ window.ReaderUI = {
           // Do not create hidden text nodes for clean reading. Large excluded
           // chapters must not inflate layout, accessibility or search work.
           if(s.hidden&&isClean())return '';
-          if(s.type==='image'){const p=s.image;if(!(/^(?:hanama-image:\/\/asset\/[^\s]+|data:image\/(?:png|jpeg|webp);base64,[A-Za-z0-9+/=]+)$/.test(p.dataUrl)))return '';return `<figure class="story-picture" data-image-id="${escape(p.id||'')}"><img draggable="true" loading="lazy" decoding="async" width="${Number(p.width)||1216}" height="${Number(p.height)||832}" class="story-image" src="${p.dataUrl}" alt="${escape(p.caption||'插图')}"><figcaption><span draggable="true" class="image-grip">⠿ 拖动图片到任意文字后</span><button class="btn image-reposition">点选新位置</button></figcaption></figure>`;}
+          if(s.type==='image'){const p=s.image;if(!(/^(?:hanama-image:\/\/asset\/[^\s]+|data:image\/(?:png|jpeg|webp);base64,[A-Za-z0-9+/=]+)$/.test(p.dataUrl)))return '';return `<figure class="story-picture" data-image-id="${escape(p.id||'')}"><img draggable="true" loading="lazy" decoding="async" width="${Number(p.width)||1216}" height="${Number(p.height)||832}" class="story-image" src="${p.dataUrl}" alt="${escape(p.caption||'插图')}"><figcaption><button type="button" class="btn image-enlarge" aria-haspopup="dialog">放大</button><span draggable="true" class="image-grip">⠿ 拖动图片到任意文字后</span><button class="btn image-reposition">点选新位置</button></figcaption></figure>`;}
           const span=()=>`<span class="text-segment${s.hidden?' excluded-segment':''}" data-raw-start="${s.from}" data-raw-end="${s.to}">${escape(s.text)}</span>`;
           if(!s.hidden){if(s.text.length<=4000)return span();const chunks=[];for(let at=0;at<s.text.length;){let end=layout.offset(s.text,Math.min(at+4000,s.text.length));const newline=s.text.lastIndexOf('\n',end-1);if(newline>at+2000)end=newline+1;chunks.push(`<div class="reading-chunk"><span class="text-segment" data-raw-start="${s.from+at}" data-raw-end="${s.from+end}">${escape(s.text.slice(at,end))}</span></div>`);at=end;}return '<div class="reading-run">'+chunks.join('')+'</div>';}
           let content;
@@ -217,7 +275,20 @@ window.ReaderUI = {
       storyNode.querySelectorAll('.restore-excluded').forEach(b=>b.onclick=async e=>{e.preventDefault();e.stopPropagation();b.disabled=true;try{state=await run('selection.restore',{storyId:state.story.id,messageId:b.closest('.message-block').dataset.id,from:Number(b.dataset.from),to:Number(b.dataset.to)});onState(state);render();notify('这段已恢复为正文并保存，其他屏蔽不变');}catch(error){b.disabled=false;notify(error.message);}});
       storyNode.querySelectorAll('.local-insert').forEach(b=>b.onclick=()=>insertImage(b.closest('.message-block').dataset.id));
       storyNode.querySelectorAll('.image-reposition').forEach(b=>b.onclick=()=>beginMove(b.closest('.story-picture').dataset.imageId));
-      storyNode.querySelectorAll('.story-picture').forEach(figure=>{const edit=()=>document.dispatchEvent(new CustomEvent('hanama:edit-image',{detail:{imageId:figure.dataset.imageId}}));const img=figure.querySelector('img');img.onclick=edit;img.tabIndex=0;img.setAttribute('role','button');img.title='点击编辑提示词 / 重绘';img.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();edit();}};const quick=document.createElement('button');quick.className='btn';quick.textContent='重绘';quick.dataset.quickRedraw=figure.dataset.imageId;quick.title='沿用本图设定、随机种子重绘，成功后原位替换；调用 NovelAI，可能扣费';quick.onclick=()=>document.dispatchEvent(new CustomEvent('hanama:quick-redraw',{detail:{imageId:figure.dataset.imageId}}));figure.querySelector('figcaption').append(quick);const editor=document.createElement('button');editor.className='btn';editor.textContent='调整提示词';editor.onclick=edit;figure.querySelector('figcaption').append(editor);const button=document.createElement('button');button.className='btn image-remove';button.textContent='移除正文';button.title='只移除这里的插入，图片保留在图库';button.onclick=async()=>{try{state=await run('image.remove',{storyId:state.story.id,imageId:figure.dataset.imageId});onState(state);render();notify('已从正文移除，原图仍在图库');}catch(e){notify(e.message);}};figure.querySelector('figcaption').append(button);});
+      storyNode.querySelectorAll('.story-picture').forEach(figure=>{
+        const imageId=figure.dataset.imageId,img=figure.querySelector('.story-image'),caption=figure.querySelector('figcaption');
+        img.tabIndex=0;img.setAttribute('role','button');img.setAttribute('aria-haspopup','dialog');img.title='放大并查看重绘版本';
+        img.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();img.click();}};
+        const quick=document.createElement('button');quick.className='btn';quick.textContent='重绘';
+        quick.dataset.quickRedraw=imageId;quick.title='沿用本图设定、随机种子重绘，成功后原位替换；调用 NovelAI，可能扣费';
+        quick.onclick=()=>document.dispatchEvent(new CustomEvent('hanama:quick-redraw',{detail:{imageId}}));
+        const editor=document.createElement('button');editor.className='btn image-edit';editor.textContent='调整提示词';
+        editor.onclick=()=>document.dispatchEvent(new CustomEvent('hanama:edit-image',{detail:{imageId}}));
+        const remove=document.createElement('button');remove.className='btn image-remove';remove.textContent='移除正文';
+        remove.title='只移除这里的插入，图片保留在图库';
+        remove.onclick=async()=>{try{state=await run('image.remove',{storyId:state.story.id,imageId});onState(state);render();notify('已从正文移除，原图仍在图库');}catch(e){notify(e.message);}};
+        caption.append(quick,editor,remove);
+      });
       let settleFrames=0,stableFrames=0;const finish=()=>{if(epoch!==renderEpoch)return;const before=reader.scrollTop;restorePosition(pos);stableFrames=Math.abs(before-reader.scrollTop)<1?stableFrames+1:0;if(++settleFrames<12&&stableFrames<3){requestAnimationFrame(finish);return;}pendingPosition=null;renderingPosition=null;restoring=false;savePosition();bookmarkMarks.paint();if(!el('searchBar').hidden)search(false);window.StartupUI?.ready();document.dispatchEvent(new Event('hanama:reader-ready'));};
       window.StartupUI?.stage(90,'正在恢复阅读位置');requestAnimationFrame(finish);
     }
@@ -241,8 +312,9 @@ window.ReaderUI = {
     document.addEventListener('pointerdown',e=>{if(!e.target.closest('#selectionMenu'))el('selectionMenu').hidden=true});
     el('selectionMenu').onclick=async event=>{
       const action=event.target.dataset.selection;if(!action||!selected)return;
+      if(action==='editText'){const choice={...selected};el('selectionMenu').hidden=true;try{const result=await window.editSelectedText(choice);if(result){pendingPosition=capturePosition();state=result;onState(state);selected=null;window.getSelection()?.removeAllRanges();render();}}catch(e){notify(e.message);}return;}
       if(action==='hideRepeated'){const selection={...selected},position=capturePosition();el('selectionMenu').hidden=true;try{const review=await run('selection.repeats',{storyId:selection.storyId,start:selection.start,end:selection.end}),ids=await window.reviewRepeatedSelection(review);if(!ids)return;pendingPosition=position;const result=await run('selection.hideRepeated',{storyId:selection.storyId,token:review.token,ids});state=result.state;onState(state);window.getSelection()?.removeAllRanges();selected=null;original=false;render();notify('已屏蔽 '+result.matches+' 处相同内容，可整体撤销');}catch(e){pendingPosition=null;notify(e.message);}return;}
-      if(action==='bookmark'){const selection={...selected};el('selectionMenu').hidden=true;try{state=await run('bookmark.add',{storyId:selection.storyId,start:selection.start,end:selection.end});onState(state);renderBookmarks();bookmarkBox.open=true;notify('书签已保存，点击滚动条旁的彩色标记即可跳转');}catch(e){notify(e.message);}return;}
+      if(action==='bookmark'){const selection={...selected};el('selectionMenu').hidden=true;try{state=await run('bookmark.add',{storyId:selection.storyId,start:selection.start,end:selection.end});onState(state);renderBookmarks();notify('书签已保存。左键点击彩色标记跳转，右键管理书签');}catch(e){notify(e.message);}return;}
       if(action==='hide'){const selection={...selected};const block=[...storyNode.children].find(b=>b.dataset.id===selection.start.messageId),rect=block&&positionRect(block,selection.start.offset),bounds=reader.getBoundingClientRect();pendingPosition={messageId:selection.start.messageId,rawOffset:selection.start.offset,viewportY:Math.max(8,Math.min(bounds.height-48,(rect?.top??bounds.top+8)-bounds.top))};el('selectionMenu').hidden=true;try{const result=await run('selection.hide',{storyId:selection.storyId,start:selection.start,end:selection.end});state=result.state;onState(state);window.getSelection()?.removeAllRanges();selected=null;original=false;render();notify(`已屏蔽选中的 ${result.count} 字，可展开原文或撤销`);}catch(e){pendingPosition=null;notify(e.message);}return;}
       if(action==='start'||action==='end') {
         if(!drafts[activeRule]){drafts.push({start:'',end:'',enabled:true,includeBounds:true});activeRule=drafts.length-1;}
@@ -270,7 +342,19 @@ window.ReaderUI = {
     document.addEventListener('hanama:pick-image-position',e=>{if(e.detail.storyId!==state?.story.id)return;view(false);beginMove(e.detail.imageId);});
     document.addEventListener('hanama:pick-insertion',()=>{view(false);beginMove('__insertion__');});
     storyNode.addEventListener('pointermove',e=>{if(movingImage)showDrop(e.clientX,e.clientY);});
-    storyNode.addEventListener('click',e=>{if(!movingImage||e.target.closest('button,figure'))return;const point=textPoint(e.clientX,e.clientY);if(!point)return;e.preventDefault();const id=movingImage;endMove();if(id==='__insertion__')document.dispatchEvent(new CustomEvent('hanama:insertion-selected',{detail:{messageId:point.messageId,offset:point.offset}}));else moveImage(id,point);});
+    storyNode.addEventListener('click',e=>{
+      const enlarge=e.target.closest('.image-enlarge,.story-image');
+      if(enlarge){
+        const figure=enlarge.closest('.story-picture'),image=figure.querySelector('.story-image');
+        GalleryUI.openPreview(image.src,image.alt,{storyId:state.story.id,imageId:figure.dataset.imageId});
+        return;
+      }
+      if(!movingImage||e.target.closest('button,figure'))return;
+      const point=textPoint(e.clientX,e.clientY);if(!point)return;
+      e.preventDefault();const id=movingImage;endMove();
+      if(id==='__insertion__')document.dispatchEvent(new CustomEvent('hanama:insertion-selected',{detail:{messageId:point.messageId,offset:point.offset}}));
+      else moveImage(id,point);
+    });
     document.addEventListener('dragstart',e=>{
       const figure=e.target.closest('.story-picture,[data-preview-image]');if(!figure)return;const id=figure.dataset.imageId||figure.dataset.previewImage;if(!id)return;draggingImage=id;dragPointer=null;e.dataTransfer.setData('application/x-hanama-image',JSON.stringify({imageId:id,storyId:state.story.id}));e.dataTransfer.effectAllowed='move';el('selectionMenu').hidden=true;el('imageMoveHint').hidden=false;el('imageMoveHint').textContent='拖到文字间松开即可移动 · 靠近阅读区域边缘可自动滚动';
     });
@@ -348,7 +432,7 @@ window.ReaderUI = {
     el('searchQuery').onkeydown=e=>{if(e.key==='Enter'){if(e.isComposing)return;e.preventDefault();clearTimeout(searchTimer);if(!hits.length||searchedQuery!==el('searchQuery').value)search();else nextHit(e.shiftKey?-1:1)}};
     document.addEventListener('keydown',e=>{if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='f'&&!document.querySelector('dialog[open]')){e.preventDefault();openSearch()}if(e.key==='Escape'){closeSearch();el('selectionMenu').hidden=true;}});
     return {
-      locateImage(id){if(panelWindow)return;view(false);pendingImageLocation=id;finishImageLocation();},
+      locateImage(id){if(panelWindow)return;pendingImageLocation={id,storyId:state.story.id};view(false);finishImageLocation();},
       update(next){
         const changed=state?.story.id!==next.story.id, rulesChanged=JSON.stringify(editingRules(state))!==JSON.stringify(editingRules(next));
         if(changed){pendingPosition=null;finishWidth(false);}

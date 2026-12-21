@@ -1,0 +1,66 @@
+name: Hanama Reader source release
+
+on:
+  workflow_dispatch:
+  workflow_call:
+  push:
+    branches: [main]
+    paths: [package.json]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: hanama-source-release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    if: >-
+      github.repository == 'zxy12138/hanama-reader' &&
+      github.ref == 'refs/heads/main' &&
+      (github.event_name != 'push' || startsWith(github.event.head_commit.message, 'Release Hanama Reader v'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Verify source and extract the current version notes
+        shell: bash
+        run: |
+          set -euo pipefail
+          node scripts/verify-source.cjs
+          node <<'NODE'
+          const fs = require('node:fs');
+          const {releaseInfo, reviewed} = require('./scripts/release-github.cjs');
+          const {sha256} = require('./scripts/prepare-source.cjs');
+          const digest = sha256(fs.readFileSync('SOURCE_MANIFEST.json'));
+          const files = reviewed(process.cwd(), digest);
+          const {version,notes} = releaseInfo(name => files.get(name).toString());
+          fs.appendFileSync(process.env.GITHUB_ENV, 'TAG=v' + version + '\n');
+          fs.writeFileSync(process.env.RUNNER_TEMP + '/notes.md', notes + '\n\nSOURCE_MANIFEST.json SHA-256 `' + digest + '`\n');
+          NODE
+      - name: Publish this verified commit once
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)" = "$GITHUB_SHA"
+          if [[ "$GITHUB_EVENT_NAME" == push ]]; then
+            test "$(git log -1 --format=%s)" = "Release Hanama Reader $TAG"
+          fi
+          existing="$(git ls-remote --tags origin "refs/tags/$TAG" | cut -f1)"
+          if [[ -n "$existing" && "$existing" != "$GITHUB_SHA" ]]; then
+            echo "Tag already points to a different commit." >&2
+            exit 1
+          fi
+          if ! gh release view "$TAG" >/dev/null 2>&1; then
+            gh release create "$TAG" --target "$GITHUB_SHA" --title "花间序 $TAG · Windows 源码版" --notes-file "$RUNNER_TEMP/notes.md"
+          fi
+          test "$(git ls-remote --tags origin "refs/tags/$TAG" | cut -f1)" = "$GITHUB_SHA"
+          gh release view "$TAG" --json url --jq .url

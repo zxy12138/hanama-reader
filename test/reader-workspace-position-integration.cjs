@@ -19,7 +19,7 @@ app.on('browser-window-created',(_,w)=>{w.hide();w.webContents.setBackgroundThro
   // the visibility event; do not jump back to the last debounced scroll event.
   await js(`(()=>{const s=[...document.querySelectorAll('.reading-chunk .text-segment')];window.nextAnchor=Number(s[Math.floor(s.length*.6)].dataset.rawStart);s[Math.floor(s.length*.6)].scrollIntoView({block:'start',behavior:'instant'});window.appShell.show('read');})()`);await settle();
   assert.ok(Math.abs((await saved()).rawOffset-await js('nextAnchor'))<150,'repeat show(read) should not rewind a freshly scrolled reader');
-  await js(`(()=>{document.querySelector('.workspace-edit').click();const s=window.appShell.workspace.capture();let target;const walk=n=>{if(n?.tabs?.includes('reader'))target=n.id;else if(n&&!n.tabs){walk(n.a);walk(n.b);}};walk(s.root);window.appShell.workspace.move('gallery',target,'center');document.querySelector('.workspace-save').click();window.appShell.workspace.open('reader');})()`);await settle();
+  await js(`(()=>{const s=window.appShell.workspace.capture();let target;const walk=n=>{if(n?.tabs?.includes('reader'))target=n.id;else if(n&&!n.tabs){walk(n.a);walk(n.b);}};walk(s.root);window.appShell.workspace.move('gallery',target,'center');window.appShell.workspace.open('reader');})()`);await settle();
   const beforeTab=await at(.7);await js('window.appShell.workspace.open("gallery")');
   await invoke('image.move',{storyId:'workspace-position',imageId:'img',position:{messageId:'m',offset:10000}});await settle();near(beforeTab,await saved(),'hidden reader tab must preserve anchor during updates');
   await js('window.appShell.workspace.open("reader")');await settle();near(beforeTab,await saved(),'reader tab restores after hidden DOM update');

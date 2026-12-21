@@ -1,6 +1,19 @@
 const {test}=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs/promises'),path=require('node:path');
 const core=require('../desktop/core.cjs'),books=require('../desktop/book-files.cjs'),{WorkspaceStore}=require('../desktop/workspace-store.cjs');
 const rule={start:'<私有>',end:'</私有>',enabled:true,includeBounds:true};
+test('移除失效来源只移除选定记录，文件重新出现或列表过期时保留记录',async()=>{
+ const dir=await fs.mkdtemp(path.join(require('node:os').tmpdir(),'hanama-missing-'));
+ try{
+  const missing={path:path.join(dir,'missing.txt'),contentId:'missing'},live={path:path.join(dir,'live.txt'),contentId:'live'};
+  await fs.writeFile(live.path,'在场');
+  const target={sources:[missing,live],messages:[{id:'0',text:'仍在书架'}]};
+  assert.deepEqual(await books.withoutMissingSource(target,{index:0,...missing}),[live]);
+  await assert.rejects(()=>books.withoutMissingSource(target,{index:0,...live}),/已变化/);
+  await fs.writeFile(missing.path,'已找回');
+  await assert.rejects(()=>books.withoutMissingSource(target,{index:0,...missing}),/仍存在/);
+  assert.equal(target.messages[0].text,'仍在书架');
+ }finally{await fs.rm(dir,{recursive:true,force:true});}
+});
 const part=(text,name)=>({...core.parseStory(text,name+'.txt'),sources:[{path:name+'.txt',name:name+'.txt',contentId:core.parseStory(text,name+'.txt').id,size:Buffer.byteLength(text)}]});
 test('顺序合并仅跳过完整重复文件，保留部分重复章节与唯一消息 ID',()=>{
  const a=part('第一章\n共同段落。','上卷'),b=part('共同段落。\n第二章','下卷'),copy=part(a.messages[0].text,'复制上卷');

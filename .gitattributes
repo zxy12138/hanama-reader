@@ -1,0 +1,2 @@
+# Keep the exact reviewed bytes when Git checks out the source on Windows.
+* -text

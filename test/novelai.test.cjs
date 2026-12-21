@@ -51,3 +51,61 @@ test('Ollama 云使用 tags 模型列表且保持固定版本标识',async()=>{
   core.setFetch(async url=>{assert.equal(url,'https://ollama.com/api/tags');return new Response(JSON.stringify({models:[{name:'deepseek-v4.1-flash:1017'}]}));});
   assert.deepEqual(await core.listModels({baseUrl:'https://ollama.com/v1'}),['deepseek-v4.1-flash:1017']);core.setFetch((...args)=>fetch(...args));
 });
+
+test('绘图请求和图片读取都有截止时间，即使传输层没有响应取消',async()=>{
+  const config={...nai.defaults,apiKey:'test-only'};
+  for(const response of [()=>new Promise(()=>{}),()=>new Response(new ReadableStream({start(c){c.enqueue(new Uint8Array([1]));}}))]){
+    let calls=0,signal;
+    await assert.rejects(nai.generate(config,{prompt:'garden'},(_url,options)=>{
+      calls++;signal=options.signal;return response();
+    },{timeoutMs:20}),/生图超时/);
+    assert.equal(calls,1);assert.equal(signal.aborted,true);
+  }
+  await assert.rejects(nai.generate(config,{prompt:'garden'},()=>new Response('{"error":"queue unavailable"}')),/queue unavailable/);
+});
+
+test('HTTP/2 在响应前或收图中途断开时分别说明失败阶段且不会重新提交',async()=>{
+  const config={...nai.defaults,apiKey:'test-secret'};
+  const error=Error('net::ERR_HTTP2_PROTOCOL_ERROR test-secret');
+  function interruptedResponse(){
+    return new Response(new ReadableStream({
+      start(controller){controller.enqueue(image.subarray(0,24));},
+      pull(controller){controller.error(error);}
+    }));
+  }
+  for(const [reply,reason] of [
+    [()=>{throw error;},/未收到服务响应/],
+    [interruptedResponse,/未收到完整图片/],
+  ]){
+    let calls=0;
+    await assert.rejects(nai.generate(config,{prompt:'garden'},()=>{
+      calls++;
+      return reply();
+    }),e=>reason.test(e.message)&&/扣费/.test(e.message)&&/ERR_HTTP2_PROTOCOL_ERROR/.test(e.message)&&!e.message.includes(config.apiKey)&&!nai.isDefiniteRejection(e));
+    assert.equal(calls,1);
+  }
+  await assert.rejects(nai.account(config,interruptedResponse),e=>/余额信息/.test(e.message)&&!e.message.includes('扣费'));
+});
+
+test('截断的 PNG 与不完整的响应均不作为已完成图片，压缩传输按解码结果读取',async()=>{
+  const config={...nai.defaults,apiKey:'test-only'},truncated=image.subarray(0,-4);
+  for(const raw of [truncated,zip(truncated)]){
+    await assert.rejects(nai.generate(config,{prompt:'garden'},()=>new Response(raw)),/扣费待核对.*PNG 图片数据不完整/);
+  }
+  await assert.rejects(nai.generate(config,{prompt:'garden'},()=>new Response(image,{
+    headers:{'Content-Length':String(image.length+5)}
+  })),/未收到完整图片.*数据长度/);
+  const result=await nai.generate(config,{prompt:'garden'},()=>new Response(image,{
+    headers:{'Content-Encoding':'gzip','Content-Length':String(image.length-5)}
+  }));
+  assert.ok(result.dataUrl.endsWith(image.toString('base64')));
+});
+
+test('明确拒绝的 HTTP 状态与网关超时、服务端错误和传输中断分开',async()=>{
+  const config={...nai.defaults,apiKey:'test-only'};
+  for(const status of [400,401,402,403,404,422,429,408,500,502,503,504]){
+    await assert.rejects(nai.generate(config,{prompt:'garden'},()=>new Response('',{status})),e=>
+      e.status===status&&nai.isDefiniteRejection(e)===![408,500,502,503,504].includes(status));
+  }
+  assert.equal(nai.isDefiniteRejection(Error('net::ERR_HTTP2_PROTOCOL_ERROR')),false);
+});

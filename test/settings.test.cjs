@@ -1,6 +1,16 @@
 const {test}=require('node:test'),assert=require('node:assert/strict');
 const {restore}=require('../desktop/settings-loader.cjs'),nai=require('../desktop/novelai.cjs'),core=require('../desktop/core.cjs');
-const defaults={baseUrl:'',model:'',globalPrompt:'default',apiKey:''};
+const defaults={baseUrl:'',model:'',globalPrompt:'default',assistantPrompt:'',apiKey:''};
+test('旧任务提示词不会迁入助手，两套提示词可以独立保存和清空',()=>{
+ const read=saved=>restore(saved,defaults,nai.defaults,()=>'',nai.parameters).config;
+ const legacy={globalPrompt:'只输出构图标签'};
+ assert.equal(read(legacy).globalPrompt,legacy.globalPrompt);
+ assert.equal(read(legacy).assistantPrompt,'');
+ const custom={...legacy,assistantPrompt:'请先给一句结论。'};
+ assert.equal(read(custom).assistantPrompt,custom.assistantPrompt);
+ assert.equal(read({...custom,globalPrompt:''}).assistantPrompt,custom.assistantPrompt);
+ assert.equal(read({...custom,assistantPrompt:''}).globalPrompt,legacy.globalPrompt);
+});
 test('单套密钥解密失败不丢失地址、模型、全局提示词和另一套凭据',()=>{
  const saved={baseUrl:'https://ollama.com/v1',model:'deepseek-v4.1-flash:1017',globalPrompt:'saved',encryptedKey:Buffer.from('bad').toString('base64'),root:'project',drawing:{...nai.defaults,encryptedKey:Buffer.from('good').toString('base64')}};
  const s=restore(saved,defaults,nai.defaults,b=>{if(b.toString()==='bad')throw Error('decrypt failed');return 'image-key';},nai.parameters);

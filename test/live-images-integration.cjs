@@ -18,6 +18,32 @@ app.on('browser-window-created',(_e,w)=>{w.hide();w.webContents.setBackgroundThr
  await sleep(250);await js('window.flushReadingPosition()');const after=await js('JSON.parse(localStorage.getItem("hanama.reading.live"))');assert.equal(after.messageId,before.messageId);assert.ok(Math.abs(after.rawOffset-before.rawOffset)<40,'阅读文字锚点保持稳定');
  const saved=JSON.parse(fs.readFileSync(path.join(dir,'story.json')));assert.equal(saved.story.images.length,1);assert.equal((await invoke('state')).busy,true);
  await invoke('bookJob.pause');release();await running;await until(()=>js('document.querySelectorAll(".story-picture").length===2'));
+ const previousFetch=net.fetch;let rejectedDraws=0;
+ net.fetch=async(url,...args)=>{
+   if(url.endsWith('/ai/generate-image')){rejectedDraws++;return new Response(null,{status:503});}
+   return previousFetch(url,...args);
+ };
+ // Start a fresh one-segment run to verify both task and activity reach a terminal state.
+ await assert.rejects(invoke('bookJob.run',{storyId:'live',kind:'draw',replaceExisting:true,autoCharacters:false}),/503/);
+ assert.equal(rejectedDraws,1);
+ const failedState=await invoke('state'),entries=await invoke('console.list');
+ assert.equal(failedState.busy,false);
+ const failedJob=JSON.parse(fs.readFileSync(path.join(dir,'story.json'))).story.bookJobs.draw;
+ assert.equal(failedJob.status,'failed');assert.match(failedJob.error,/503/);
+ const drawLog=entries.filter(e=>e.title==='NovelAI 生图').at(-1);
+ assert.equal(drawLog.status,'失败');assert.match(drawLog.detail,/503/);
+ assert.equal(failedJob.units[failedJob.cursor].phase,'uncertain');
+ assert.match(await js('document.getElementById("drawJobStatus").textContent'),/任务已停止，第 1 组绘图结果待核对[\s\S]*503/);
+ const store=require('../desktop/workspace-store.cjs').WorkspaceStore.prototype,save=store.save;
+ net.fetch=async(url,...args)=>{
+   if(!url.endsWith('/ai/generate-image'))return previousFetch(url,...args);
+   store.save=async function(){store.save=save;throw Error('模拟磁盘空间不足');};
+   return new Response(Buffer.from(png,'base64'));
+ };
+ await assert.rejects(invoke('drawing.generate',{storyId:'live',afterId:'m1',offset:0,prompt:'garden'}),/本地处理失败/);
+ const localFailure=(await invoke('console.list')).filter(e=>e.title==='NovelAI 生图').at(-1);
+ assert.equal(localFailure.status,'失败');assert.match(localFailure.detail,/模拟磁盘空间不足/);
+ assert.equal((await invoke('state')).busy,false);
  console.log('PASS: first image visible and saved before task completion, detached gallery updated, reading text anchor retained, pause preserves next paid image. No real API calls.');app.exit(0);
  }catch(e){console.error(e);app.exit(1);}
  });});setTimeout(()=>app.exit(1),25000).unref();require('../desktop/main.cjs');

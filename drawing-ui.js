@@ -29,6 +29,7 @@
     let drawingSignature='',positionSignature='';
     function sync(){
       const s=getState();if(!s)return;
+      if(Array.isArray(s.activeBookJobs)||!busyKnown){remoteBusy=!!s.busy;drawingBlocked=DrawingWorkflow.blocked(s);busyKnown=true;}
       const d=s.drawing||{model:models[0][0],width:1216,height:832,steps:28,scale:6,seed:-1};
       const signature=JSON.stringify(d);
       if(signature!==drawingSignature){drawingSignature=signature;for(const [id,key] of [['drawingModel','model'],['imageWidth','width'],['imageHeight','height'],['imageSteps','steps'],['imageScale','scale'],['imageSeed','seed']])el(id).value=d[key];setSizePreset();}
@@ -41,11 +42,39 @@
       if(JSON.stringify(plan)!==lastPlan){lastPlan=JSON.stringify(plan);el('scenePlans').replaceChildren();for(const [i,scene] of plan.entries()){
         const card=document.createElement('div');card.className='scene-plan';const reason=document.createElement('p');reason.textContent=`场景 ${i+1}${scene.batch?' · 第 '+scene.batch+' 批':''} · ${scene.reason||'故事插图'}`;const choose=document.createElement('button');choose.className='btn';choose.textContent='编辑提示词 / 生成这张';choose.onclick=()=>{workflow.useScene(scene);el('drawingStatus').textContent='提示词和文字位置已填入，可以修改后生成。';document.dispatchEvent(new Event('hanama:open-prompts'));};const details=document.createElement('details'),summary=document.createElement('summary'),prompt=document.createElement('p');summary.textContent='查看这张图的提示词';prompt.textContent='固定角色：'+(scene.characterIds||[]).map(id=>s.story.characters?.find(c=>c.id===id)?.name||'已删除角色').join('、')+'\n\n'+scene.prompt+'\n\n负面提示词：'+(scene.negativePrompt||'无');details.append(summary,prompt);card.append(reason,details,choose);el('scenePlans').append(card);
       }}
-      characterUI?.sync();workflow?.sync();if(active)applyBusy();quote();
+      characterUI?.sync();workflow?.sync();applyBusy();quote();
     }
-    let localBusy=false,remoteBusy=false;const lockedControls=new Map();
-    function applyBusy(){active=localBusy||remoteBusy;if(active){document.querySelectorAll(['#paint','#studio-prompts .studio-content','#studio-planning .studio-content','#studio-parameters .studio-content','#studio-characters .studio-content'].map(root=>root+' :is(button,input,select,textarea)').join(',')).forEach(n=>{if(!lockedControls.has(n))lockedControls.set(n,n.disabled);n.disabled=true;});}else{for(const [n,disabled] of lockedControls)if(n.isConnected)n.disabled=disabled;lockedControls.clear();quote();}const consoleButton=el('openPaintConsole');if(consoleButton)consoleButton.disabled=false;}
-    function setBusy(value){localBusy=value;applyBusy();}
+    let localBusy=false,remoteBusy=false,drawingBlocked=false,busyKnown=false;const lockedControls=new Map();
+    const drawingActions=new Set(['generateBtn','createIllustration','saveDrawingParams','judgeCast']);
+    const draftControls=new Set([
+      'promptText','negativePrompt','imageAfter','imageOffset','pickInsertion','sourceText',
+      'sceneScope','scopeFrom','scopeTo','sceneChunk','sceneCount','autoInsertImage','previewImage',
+      'bookStylePreset','bookStylePrompt','bookStyleNegative','bookStyleEnabled','saveBookStyle',
+      'drawingModel','imageSize','imageWidth','imageHeight','imageSteps','imageScale','imageSeed'
+    ]);
+    function applyBusy(){
+      active=localBusy||drawingBlocked;
+      const lock=n=>n.id!=='openPaintConsole'&&(localBusy||(remoteBusy&&!draftControls.has(n.id)&&(drawingBlocked||!drawingActions.has(n.id))));
+      // A trial owns its button from the estimate until its IPC reply arrives.
+      // Keep that lifetime independent of overlapping studio task broadcasts.
+      const trial=el('characterTrialGenerate');
+      if(trial)characterUI?.setTrialBlocked(lock(trial));
+      for(const [n,disabled] of lockedControls){
+        if(!n.isConnected||!lock(n)){
+          if(n.isConnected)n.disabled=disabled;
+          lockedControls.delete(n);
+        }
+      }
+      if(!localBusy&&!remoteBusy)return;
+      // #paint also hosts independent assistant, gallery, and tag panels.
+      const roots=['#paint > .legacy-preview','#studio-prompts > .studio-content','#studio-planning > .studio-content','#studio-parameters > .studio-content','#studio-characters > .studio-content'];
+      for(const n of document.querySelectorAll(roots.map(root=>root+' :is(button,input,select,textarea)').join(','))){
+        if(n===trial||!lock(n))continue;
+        if(!lockedControls.has(n))lockedControls.set(n,n.disabled);
+        n.disabled=true;
+      }
+    }
+    function setBusy(value){localBusy=value;applyBusy();quote();}
     async function save(){const {characterIds,referenceCharacterId,characterOutfits,...p}=params();onState(await run('drawing.save',p));}
     el('saveDrawingParams').onclick=async()=>{setBusy(true);try{await save();sync();el('drawingStatus').textContent='绘图参数已保存，重启后继续使用。';}catch(e){el('drawingStatus').textContent=e.message;}finally{setBusy(false);}};
     el('imageSize').onchange=()=>{if(el('imageSize').value!=='custom'){const [w,h]=el('imageSize').value.split(',');el('imageWidth').value=w;el('imageHeight').value=h;}quote();};
@@ -53,7 +82,7 @@
     el('refreshDrawingAccount').onclick=async()=>{setBusy(true);el('drawingAccount').textContent='正在连接 NovelAI…';try{await save();onState(await run('drawing.account'));sync();}catch(e){el('drawingAccount').textContent=e.message;}finally{setBusy(false);}};
     workflow=DrawingWorkflow.create({characters:characterUI,run,getState,onState,render,notify,setBusy,params,save,sync});
     el('generateBtn').onclick=workflow.planClick;el('createIllustration').onclick=workflow.generateClick;
-    api?.onBusy?.(value=>{remoteBusy=value;applyBusy();});document.addEventListener('hanama:cast-changed',quote);
+    api?.onBusy?.(value=>{busyKnown=true;remoteBusy=value;const s=getState();drawingBlocked=value&&(Array.isArray(s?.activeBookJobs)&&s.busy?DrawingWorkflow.blocked(s):true);applyBusy();quote();});document.addEventListener('hanama:cast-changed',quote);
     return {sync,accountLabel};
   }
   window.DrawingUI={create};
